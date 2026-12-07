@@ -1,0 +1,130 @@
+subscription_id             = "00000000-0000-0000-0000-000000000000"
+resource_group_name         = "NTPUS-Network-PRD-RG-001"
+resource_group_location     = "eastus2"
+route_server_sku            = "Standard"
+firewall_sku_name           = "AZFW_VNet"
+firewall_sku_tier           = "Basic"
+express_route_gateway_sku   = "ErGw1AZ"
+workload_subnet_name        = "WorkloadSubnet"
+bastion_sku                 = "Basic"
+windows_vm_size             = "Standard_B2s"
+windows_vm_admin_username   = "azureadmin"
+windows_vm_admin_passwords = {
+  "eastus2-spoke_1"   = "P@ssw0rd"
+  "eastus2-spoke_2"   = "P@ssw0rd>"
+  "eastus2-spoke_3"   = "P@ssw0rd"
+  "centralus-spoke_1" = "P@ssw0rd"
+  "centralus-spoke_2" = "P@ssw0rd"
+  "centralus-spoke_3" = "P@ssw0rd"
+}
+windows_image_publisher     = "MicrosoftWindowsServer"
+windows_image_offer         = "WindowsServer"
+windows_image_sku           = "2022-datacenter-g2"
+windows_image_version       = "latest"
+express_route_circuit_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-existing-network/providers/Microsoft.Network/expressRouteCircuits/erc-existing"
+on_prem_address_spaces      = ["10.100.0.0/16", "10.125.0.0/16"]
+express_route_authorization_keys = {}
+
+tags = {
+  environment = "production"
+  managed_by  = "terraform"
+  workload    = "network"
+}
+
+regions = {
+  eastus2 = {
+    location                    = "eastus2"
+    region_address_space        = "10.36.0.0/16"
+    bastion_name                       = "NTPUS-EUS2-Bastion-PRD-001"
+    bastion_public_ip_name             = "NTPUS-EUS2-Bastion-PIP-PRD-001"
+    route_server_name                  = "NTPUS-EUS2-RS-PRD-001"
+    route_server_public_ip_name        = "NTPUS-EUS2-RS-PIP-PRD-001"
+    firewall_name                      = "NTPUS-EUS2-AFW-PRD-001"
+    firewall_public_ip_name            = "NTPUS-EUS2-AFW-PIP-PRD-001"
+    firewall_management_public_ip_name = "NTPUS-EUS2-AFW-MGMT-PIP-PRD-001"
+    gateway_name                       = "NTPUS-EUS2-ERGW-PRD-001"
+    gateway_public_ip_name             = "NTPUS-EUS2-ERGW-PIP-PRD-001"
+    gateway_connection_name            = "NTPUS-EUS2-ER-CONN-PRD-001"
+
+    hub = {
+      name          = "NTPUS-EUS2-VN-EXR-HUB-PRD-001"
+      address_space = "10.36.0.0/22"
+      subnets = {
+        RouteServerSubnet              = "10.36.0.0/26"
+        AzureFirewallSubnet            = "10.36.0.64/26"
+        GatewaySubnet                  = "10.36.0.128/27"
+        AzureFirewallManagementSubnet = "10.36.0.192/26"
+        AzureBastionSubnet             = "10.36.1.0/26"
+      }
+    }
+
+    spokes = {
+      spoke_1 = {
+        name          = "NTPUS-EUS2-VN-Spoke-1"
+        address_space = "10.36.20.0/24"
+        vm_name       = "NTPUS-EUS2-Spoke1-VM-001"
+        computer_name = "EUS2-S1-VM01"
+      }
+      spoke_2 = {
+        name          = "NTPUS-EUS2-VN-Spoke-2"
+        address_space = "10.36.21.0/24"
+        vm_name       = "NTPUS-EUS2-Spoke2-VM-001"
+        computer_name = "EUS2-S2-VM01"
+      }
+      spoke_3 = {
+        name          = "NTPUS-EUS2-VN-Spoke-3"
+        address_space = "10.36.22.0/24"
+        vm_name       = "NTPUS-EUS2-Spoke3-VM-001"
+        computer_name = "EUS2-S3-VM01"
+      }
+    }
+  }
+
+  centralus = {
+    location                    = "centralus"
+    region_address_space        = "10.37.0.0/16"
+    bastion_name                       = "NTPUS-CUS-Bastion-PRD-001"
+    bastion_public_ip_name             = "NTPUS-CUS-Bastion-PIP-PRD-001"
+    route_server_name                  = "NTPUS-CUS-RS-PRD-001"
+    route_server_public_ip_name        = "NTPUS-CUS-RS-PIP-PRD-001"
+    firewall_name                      = "NTPUS-CUS-AFW-PRD-001"
+    firewall_public_ip_name            = "NTPUS-CUS-AFW-PIP-PRD-001"
+    firewall_management_public_ip_name = "NTPUS-CUS-AFW-MGMT-PIP-PRD-001"
+    gateway_name                       = "NTPUS-CUS-ERGW-PRD-001"
+    gateway_public_ip_name             = "NTPUS-CUS-ERGW-PIP-PRD-001"
+    gateway_connection_name            = "NTPUS-CUS-ER-CONN-PRD-001"
+
+    hub = {
+      name          = "NTPUS-CUS-VN-EXR-HUB-PRD-001"
+      address_space = "10.37.0.0/22"
+      subnets = {
+        RouteServerSubnet              = "10.37.0.0/26"
+        AzureFirewallSubnet            = "10.37.1.64/26"
+        GatewaySubnet                  = "10.37.0.128/27"
+        AzureFirewallManagementSubnet = "10.37.1.128/26"
+        AzureBastionSubnet             = "10.37.1.192/26"
+      }
+    }
+
+    spokes = {
+      spoke_1 = {
+        name          = "NTPUS-CUS-VN-Spoke-1"
+        address_space = "10.37.20.0/24"
+        vm_name       = "NTPUS-CUS-Spoke1-VM-001"
+        computer_name = "CUS-S1-VM01"
+      }
+      spoke_2 = {
+        name          = "NTPUS-CUS-VN-Spoke-2"
+        address_space = "10.37.21.0/24"
+        vm_name       = "NTPUS-CUS-Spoke2-VM-001"
+        computer_name = "CUS-S2-VM01"
+      }
+      spoke_3 = {
+        name          = "NTPUS-CUS-VN-Spoke-3"
+        address_space = "10.37.22.0/24"
+        vm_name       = "NTPUS-CUS-Spoke3-VM-001"
+        computer_name = "CUS-S3-VM01"
+      }
+    }
+  }
+}

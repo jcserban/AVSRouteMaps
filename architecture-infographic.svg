@@ -1,0 +1,297 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1450" viewBox="0 0 1800 1450" role="img" aria-labelledby="title description">
+  <title id="title">AVSRouteMaps two-region Azure network infographic</title>
+  <desc id="description">A two-region Azure hub-and-spoke network with East US 2 and Central US hubs, three Windows VM spokes per region, Azure Firewall east-west inspection, ExpressRoute connectivity to an existing on-premises circuit, and regional Azure Bastion.</desc>
+  <defs>
+    <linearGradient id="header" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#102a43"/>
+      <stop offset="1" stop-color="#174a73"/>
+    </linearGradient>
+    <marker id="arrowBlue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0877c9"/>
+    </marker>
+    <marker id="arrowPurple" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8d3bb5"/>
+    </marker>
+    <marker id="arrowGold" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c47b0b"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #183247; }
+      .title { font-size: 34px; font-weight: 700; fill: #ffffff; }
+      .subtitle { font-size: 16px; fill: #d7e8f4; }
+      .headerTag { font-size: 13px; font-weight: 700; fill: #d7e8f4; letter-spacing: 1.2px; }
+      .regionTitle { font-size: 22px; font-weight: 700; fill: #ffffff; }
+      .regionPrefix { font-size: 14px; fill: #e4f2fb; }
+      .sectionTitle { font-size: 15px; font-weight: 700; fill: #193d59; letter-spacing: .5px; }
+      .serviceTitle { font-size: 13px; font-weight: 700; fill: #183247; }
+      .body { font-size: 12px; fill: #355267; }
+      .small { font-size: 11px; fill: #496579; }
+      .tiny { font-size: 10px; fill: #496579; }
+      .whiteSmall { font-size: 12px; fill: #ffffff; }
+      .muted { fill: #668094; }
+      .mono { font-family: Consolas, "Courier New", monospace; }
+      .subnetName { font-size: 11px; font-weight: 600; fill: #26465d; }
+      .subnetCidr { font-size: 11px; fill: #496579; }
+      .card { fill: #ffffff; stroke: #d4e1eb; stroke-width: 1.2; }
+      .region { fill: #f9fcff; stroke: #b9d1e2; stroke-width: 1.5; }
+      .hub { fill: #eff7fc; stroke: #a9c8dd; stroke-width: 1.2; }
+      .service { fill: #ffffff; stroke: #d0e0eb; stroke-width: 1; }
+      .spoke { fill: #ffffff; stroke: #cbdce8; stroke-width: 1; }
+      .lineBlue { stroke: #0877c9; stroke-width: 2; fill: none; }
+      .linePurple { stroke: #8d3bb5; stroke-width: 2.5; fill: none; }
+      .lineGold { stroke: #c47b0b; stroke-width: 2.5; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1800" height="1450" fill="#f2f6fa"/>
+  <rect width="1800" height="128" fill="url(#header)"/>
+  <text x="54" y="52" class="headerTag">TERRAFORM DEPLOYMENT OVERVIEW</text>
+  <text x="54" y="91" class="title">AVSRouteMaps | Two-Region Azure Network</text>
+  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  2 hub VNets  |  6 spoke VNets  |  6 Windows VMs</text>
+  <text x="1745" y="84" text-anchor="end" class="subtitle">One existing ExpressRoute circuit  |  One customer datacenter</text>
+
+  <!-- Regional panels -->
+  <rect x="45" y="150" width="840" height="795" rx="14" class="region"/>
+  <path d="M59 150 H871 Q885 150 885 164 V220 H45 V164 Q45 150 59 150 Z" fill="#0877c9"/>
+  <text x="70" y="183" class="regionTitle">EAST US 2</text>
+  <text x="70" y="207" class="regionPrefix">Regional range 10.36.0.0/16  |  Hub 10.36.0.0/22</text>
+
+  <rect x="65" y="238" width="800" height="366" rx="10" class="hub"/>
+  <text x="84" y="265" class="sectionTitle">REGIONAL HUB VNET</text>
+  <text x="84" y="287" class="small mono">NTPUS-EUS2-VN-EXR-HUB-PRD-001</text>
+  <text x="84" y="313" class="small" font-weight="700">Hub subnets</text>
+
+  <rect x="82" y="322" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="94" y="344" class="subnetName">RouteServerSubnet</text><text x="417" y="344" text-anchor="end" class="subnetCidr mono">10.36.0.0/26</text>
+  <rect x="82" y="361" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="94" y="383" class="subnetName">AzureFirewallSubnet</text><text x="417" y="383" text-anchor="end" class="subnetCidr mono">10.36.0.64/26</text>
+  <rect x="82" y="400" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="94" y="422" class="subnetName">GatewaySubnet</text><text x="417" y="422" text-anchor="end" class="subnetCidr mono">10.36.0.128/27</text>
+  <rect x="82" y="439" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="94" y="461" class="subnetName">AzureFirewallManagementSubnet</text><text x="417" y="461" text-anchor="end" class="subnetCidr mono">10.36.0.192/26</text>
+  <rect x="82" y="478" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="94" y="500" class="subnetName">AzureBastionSubnet</text><text x="417" y="500" text-anchor="end" class="subnetCidr mono">10.36.1.0/26</text>
+  <text x="84" y="543" class="tiny">Firewall and Route Server subnet sizes follow Azure service requirements.</text>
+  <text x="84" y="560" class="tiny">Firewall management and Bastion subnets are also included.</text>
+
+  <rect x="448" y="277" width="397" height="70" rx="7" class="service"/>
+  <circle cx="470" cy="299" r="8" fill="#0877c9"/>
+  <text x="487" y="302" class="serviceTitle">Azure Route Server | Standard</text>
+  <text x="465" y="324" class="small">Standard static public IP; branch-to-branch traffic enabled</text>
+  <text x="465" y="340" class="tiny mono">NTPUS-EUS2-RS-PRD-001</text>
+
+  <rect x="448" y="355" width="397" height="84" rx="7" fill="#fff8fc" stroke="#d9c2e5"/>
+  <circle cx="470" cy="377" r="8" fill="#8d3bb5"/>
+  <text x="487" y="380" class="serviceTitle">Azure Firewall Basic</text>
+  <text x="465" y="402" class="small">Firewall Policy: Any protocol, any port, both regions</text>
+  <text x="465" y="419" class="tiny">Standard public IP + management public IP</text>
+  <text x="465" y="434" class="tiny mono">NTPUS-EUS2-AFW-PRD-001</text>
+
+  <rect x="448" y="447" width="397" height="70" rx="7" class="service"/>
+  <circle cx="470" cy="469" r="8" fill="#c47b0b"/>
+  <text x="487" y="472" class="serviceTitle">ExpressRoute virtual network gateway</text>
+  <text x="465" y="494" class="small">SKU ErGw1AZ; connected to the existing circuit</text>
+  <text x="465" y="511" class="tiny mono">NTPUS-EUS2-ERGW-PRD-001</text>
+
+  <rect x="448" y="525" width="397" height="62" rx="7" class="service"/>
+  <circle cx="470" cy="547" r="8" fill="#008272"/>
+  <text x="487" y="550" class="serviceTitle">Azure Bastion Basic</text>
+  <text x="465" y="572" class="small">Standard static public IP; browser-based private RDP</text>
+
+  <text x="70" y="627" class="sectionTitle">3 SPOKES | EACH WITH A PRIVATE WINDOWS TEST VM</text>
+  <rect x="65" y="640" width="253" height="230" rx="8" class="spoke"/>
+  <text x="79" y="664" class="serviceTitle">Spoke 1 | 10.36.20.0/24</text>
+  <text x="79" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-1</text>
+  <line x1="79" y1="697" x2="303" y2="697" stroke="#e0e9ef"/>
+  <text x="79" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
+  <text x="79" y="741" class="small">Windows Server 2022 Gen2</text>
+  <text x="79" y="760" class="small">Standard_B2s | private IP only</text>
+  <text x="79" y="785" class="tiny mono">NTPUS-EUS2-Spoke1-VM-001</text>
+  <text x="79" y="811" class="tiny">NSG: RDP from regional Bastion</text>
+  <text x="79" y="828" class="tiny">denied from other VNet sources</text>
+  <text x="79" y="851" class="tiny" fill="#008272">No VM public IP</text>
+
+  <rect x="328" y="640" width="253" height="230" rx="8" class="spoke"/>
+  <text x="342" y="664" class="serviceTitle">Spoke 2 | 10.36.21.0/24</text>
+  <text x="342" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-2</text>
+  <line x1="342" y1="697" x2="566" y2="697" stroke="#e0e9ef"/>
+  <text x="342" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
+  <text x="342" y="741" class="small">Windows Server 2022 Gen2</text>
+  <text x="342" y="760" class="small">Standard_B2s | private IP only</text>
+  <text x="342" y="785" class="tiny mono">NTPUS-EUS2-Spoke2-VM-001</text>
+  <text x="342" y="811" class="tiny">NSG: RDP from regional Bastion</text>
+  <text x="342" y="828" class="tiny">denied from other VNet sources</text>
+  <text x="342" y="851" class="tiny" fill="#008272">No VM public IP</text>
+
+  <rect x="591" y="640" width="254" height="230" rx="8" class="spoke"/>
+  <text x="605" y="664" class="serviceTitle">Spoke 3 | 10.36.22.0/24</text>
+  <text x="605" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-3</text>
+  <line x1="605" y1="697" x2="830" y2="697" stroke="#e0e9ef"/>
+  <text x="605" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
+  <text x="605" y="741" class="small">Windows Server 2022 Gen2</text>
+  <text x="605" y="760" class="small">Standard_B2s | private IP only</text>
+  <text x="605" y="785" class="tiny mono">NTPUS-EUS2-Spoke3-VM-001</text>
+  <text x="605" y="811" class="tiny">NSG: RDP from regional Bastion</text>
+  <text x="605" y="828" class="tiny">denied from other VNet sources</text>
+  <text x="605" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <rect x="65" y="883" width="800" height="43" rx="7" fill="#e5f2fb" stroke="#b9d7e9"/>
+  <text x="465" y="910" text-anchor="middle" class="small" font-weight="700">Bidirectional hub-spoke peering | gateway transit | forwarded traffic enabled</text>
+
+  <rect x="915" y="150" width="840" height="795" rx="14" class="region"/>
+  <path d="M929 150 H1741 Q1755 150 1755 164 V220 H915 V164 Q915 150 929 150 Z" fill="#286f91"/>
+  <text x="940" y="183" class="regionTitle">CENTRAL US</text>
+  <text x="940" y="207" class="regionPrefix">Regional range 10.37.0.0/16  |  Hub 10.37.0.0/22</text>
+
+  <rect x="935" y="238" width="800" height="366" rx="10" class="hub"/>
+  <text x="954" y="265" class="sectionTitle">REGIONAL HUB VNET</text>
+  <text x="954" y="287" class="small mono">NTPUS-CUS-VN-EXR-HUB-PRD-001</text>
+  <text x="954" y="313" class="small" font-weight="700">Hub subnets</text>
+
+  <rect x="952" y="322" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="964" y="344" class="subnetName">RouteServerSubnet</text><text x="1287" y="344" text-anchor="end" class="subnetCidr mono">10.37.0.0/26</text>
+  <rect x="952" y="361" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="964" y="383" class="subnetName">GatewaySubnet</text><text x="1287" y="383" text-anchor="end" class="subnetCidr mono">10.37.0.128/27</text>
+  <rect x="952" y="400" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="964" y="422" class="subnetName">AzureFirewallSubnet</text><text x="1287" y="422" text-anchor="end" class="subnetCidr mono">10.37.1.64/26</text>
+  <rect x="952" y="439" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="964" y="461" class="subnetName">AzureFirewallManagementSubnet</text><text x="1287" y="461" text-anchor="end" class="subnetCidr mono">10.37.1.128/26</text>
+  <rect x="952" y="478" width="350" height="35" rx="5" fill="#ffffff"/>
+  <text x="964" y="500" class="subnetName">AzureBastionSubnet</text><text x="1287" y="500" text-anchor="end" class="subnetCidr mono">10.37.1.192/26</text>
+  <text x="954" y="543" class="tiny">Firewall and Route Server subnet sizes follow Azure service requirements.</text>
+  <text x="954" y="560" class="tiny">Firewall management and Bastion subnets are also included.</text>
+
+  <rect x="1318" y="277" width="397" height="70" rx="7" class="service"/>
+  <circle cx="1340" cy="299" r="8" fill="#0877c9"/>
+  <text x="1357" y="302" class="serviceTitle">Azure Route Server | Standard</text>
+  <text x="1335" y="324" class="small">Standard static public IP; branch-to-branch traffic enabled</text>
+  <text x="1335" y="340" class="tiny mono">NTPUS-CUS-RS-PRD-001</text>
+
+  <rect x="1318" y="355" width="397" height="84" rx="7" fill="#fff8fc" stroke="#d9c2e5"/>
+  <circle cx="1340" cy="377" r="8" fill="#8d3bb5"/>
+  <text x="1357" y="380" class="serviceTitle">Azure Firewall Basic</text>
+  <text x="1335" y="402" class="small">Firewall Policy: Any protocol, any port, both regions</text>
+  <text x="1335" y="419" class="tiny">Standard public IP + management public IP</text>
+  <text x="1335" y="434" class="tiny mono">NTPUS-CUS-AFW-PRD-001</text>
+
+  <rect x="1318" y="447" width="397" height="70" rx="7" class="service"/>
+  <circle cx="1340" cy="469" r="8" fill="#c47b0b"/>
+  <text x="1357" y="472" class="serviceTitle">ExpressRoute virtual network gateway</text>
+  <text x="1335" y="494" class="small">SKU ErGw1AZ; connected to the existing circuit</text>
+  <text x="1335" y="511" class="tiny mono">NTPUS-CUS-ERGW-PRD-001</text>
+
+  <rect x="1318" y="525" width="397" height="62" rx="7" class="service"/>
+  <circle cx="1340" cy="547" r="8" fill="#008272"/>
+  <text x="1357" y="550" class="serviceTitle">Azure Bastion Basic</text>
+  <text x="1335" y="572" class="small">Standard static public IP; browser-based private RDP</text>
+
+  <text x="940" y="627" class="sectionTitle">3 SPOKES | EACH WITH A PRIVATE WINDOWS TEST VM</text>
+  <rect x="935" y="640" width="253" height="230" rx="8" class="spoke"/>
+  <text x="949" y="664" class="serviceTitle">Spoke 1 | 10.37.20.0/24</text>
+  <text x="949" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-1</text>
+  <line x1="949" y1="697" x2="1173" y2="697" stroke="#e0e9ef"/>
+  <text x="949" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
+  <text x="949" y="741" class="small">Windows Server 2022 Gen2</text>
+  <text x="949" y="760" class="small">Standard_B2s | private IP only</text>
+  <text x="949" y="785" class="tiny mono">NTPUS-CUS-Spoke1-VM-001</text>
+  <text x="949" y="811" class="tiny">NSG: RDP from regional Bastion</text>
+  <text x="949" y="828" class="tiny">denied from other VNet sources</text>
+  <text x="949" y="851" class="tiny" fill="#008272">No VM public IP</text>
+
+  <rect x="1198" y="640" width="253" height="230" rx="8" class="spoke"/>
+  <text x="1212" y="664" class="serviceTitle">Spoke 2 | 10.37.21.0/24</text>
+  <text x="1212" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-2</text>
+  <line x1="1212" y1="697" x2="1436" y2="697" stroke="#e0e9ef"/>
+  <text x="1212" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
+  <text x="1212" y="741" class="small">Windows Server 2022 Gen2</text>
+  <text x="1212" y="760" class="small">Standard_B2s | private IP only</text>
+  <text x="1212" y="785" class="tiny mono">NTPUS-CUS-Spoke2-VM-001</text>
+  <text x="1212" y="811" class="tiny">NSG: RDP from regional Bastion</text>
+  <text x="1212" y="828" class="tiny">denied from other VNet sources</text>
+  <text x="1212" y="851" class="tiny" fill="#008272">No VM public IP</text>
+
+  <rect x="1461" y="640" width="254" height="230" rx="8" class="spoke"/>
+  <text x="1475" y="664" class="serviceTitle">Spoke 3 | 10.37.22.0/24</text>
+  <text x="1475" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-3</text>
+  <line x1="1475" y1="697" x2="1700" y2="697" stroke="#e0e9ef"/>
+  <text x="1475" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
+  <text x="1475" y="741" class="small">Windows Server 2022 Gen2</text>
+  <text x="1475" y="760" class="small">Standard_B2s | private IP only</text>
+  <text x="1475" y="785" class="tiny mono">NTPUS-CUS-Spoke3-VM-001</text>
+  <text x="1475" y="811" class="tiny">NSG: RDP from regional Bastion</text>
+  <text x="1475" y="828" class="tiny">denied from other VNet sources</text>
+  <text x="1475" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <rect x="935" y="883" width="800" height="43" rx="7" fill="#e8f3f8" stroke="#c3dce8"/>
+  <text x="1335" y="910" text-anchor="middle" class="small" font-weight="700">Bidirectional hub-spoke peering | gateway transit | forwarded traffic enabled</text>
+
+  <!-- East-west inspection -->
+  <rect x="45" y="970" width="820" height="242" rx="12" class="card"/>
+  <rect x="45" y="970" width="820" height="44" rx="12" fill="#f1e8f7"/>
+  <path d="M45 1002 V1014 H865 V1002" fill="#f1e8f7"/>
+  <text x="67" y="999" class="sectionTitle" fill="#71308e">CROSS-REGION EAST-WEST INSPECTION</text>
+  <text x="70" y="1046" class="small" font-weight="700">Example path for East US 2 workload to Central US workload</text>
+  <rect x="70" y="1062" width="151" height="55" rx="8" fill="#e7f3fb" stroke="#b7d3e5"/>
+  <text x="145" y="1085" text-anchor="middle" class="small" font-weight="700">East spoke</text>
+  <text x="145" y="1103" text-anchor="middle" class="tiny">route to local firewall</text>
+  <rect x="258" y="1062" width="151" height="55" rx="8" fill="#f5eafa" stroke="#d7bde3"/>
+  <text x="333" y="1085" text-anchor="middle" class="small" font-weight="700">East Firewall</text>
+  <text x="333" y="1103" text-anchor="middle" class="tiny">route to remote firewall</text>
+  <rect x="446" y="1062" width="151" height="55" rx="8" fill="#f5eafa" stroke="#d7bde3"/>
+  <text x="521" y="1085" text-anchor="middle" class="small" font-weight="700">Central Firewall</text>
+  <text x="521" y="1103" text-anchor="middle" class="tiny">policy permits east-west</text>
+  <rect x="634" y="1062" width="204" height="55" rx="8" fill="#e7f3fb" stroke="#b7d3e5"/>
+  <text x="736" y="1085" text-anchor="middle" class="small" font-weight="700">Central spoke</text>
+  <text x="736" y="1103" text-anchor="middle" class="tiny">destination workload</text>
+  <line x1="221" y1="1090" x2="251" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
+  <line x1="409" y1="1090" x2="439" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
+  <line x1="597" y1="1090" x2="627" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
+  <text x="70" y="1147" class="small">Return traffic traverses the firewalls in reverse; spoke and firewall subnet UDRs steer the path.</text>
+  <text x="70" y="1176" class="tiny" fill="#71308e">Policy is broad: all protocols and ports are allowed between 10.36.0.0/16 and 10.37.0.0/16.</text>
+
+  <!-- ExpressRoute and on-premises -->
+  <rect x="885" y="970" width="870" height="242" rx="12" class="card"/>
+  <rect x="885" y="970" width="870" height="44" rx="12" fill="#fff2d8"/>
+  <path d="M885 1002 V1014 H1755 V1002" fill="#fff2d8"/>
+  <text x="907" y="999" class="sectionTitle" fill="#8b5a08">ON-PREMISES CONNECTIVITY | EXPRESSROUTE</text>
+
+  <rect x="910" y="1033" width="235" height="101" rx="9" fill="#f5f8fa" stroke="#cbd9e2"/>
+  <text x="1027" y="1057" text-anchor="middle" class="serviceTitle">Customer datacenter</text>
+  <text x="1027" y="1082" text-anchor="middle" class="small mono">10.100.0.0/16</text>
+  <text x="1027" y="1103" text-anchor="middle" class="small mono">10.125.0.0/16</text>
+  <text x="1027" y="1123" text-anchor="middle" class="tiny">Advertised over BGP private peering</text>
+
+  <rect x="1204" y="1033" width="245" height="101" rx="9" fill="#fff9ee" stroke="#e8d4a9"/>
+  <text x="1326" y="1057" text-anchor="middle" class="serviceTitle">Existing ExpressRoute circuit</text>
+  <text x="1326" y="1082" text-anchor="middle" class="small">One circuit; two Azure connections</text>
+  <text x="1326" y="1103" text-anchor="middle" class="tiny">Circuit and on-prem router are external</text>
+  <text x="1326" y="1123" text-anchor="middle" class="tiny">to this Terraform deployment</text>
+
+  <rect x="1508" y="1033" width="220" height="101" rx="9" fill="#fff9ee" stroke="#e8d4a9"/>
+  <text x="1618" y="1057" text-anchor="middle" class="serviceTitle">Azure ER gateways</text>
+  <text x="1618" y="1082" text-anchor="middle" class="small">East US 2 | ErGw1AZ</text>
+  <text x="1618" y="1103" text-anchor="middle" class="small">Central US | ErGw1AZ</text>
+  <text x="1618" y="1123" text-anchor="middle" class="tiny">GatewaySubnet in each hub</text>
+  <line x1="1145" y1="1083" x2="1196" y2="1083" class="lineGold" marker-end="url(#arrowGold)"/>
+  <line x1="1449" y1="1083" x2="1500" y2="1083" class="lineGold" marker-end="url(#arrowGold)"/>
+  <text x="907" y="1174" class="tiny">Circuit authorization keys are needed only when linking across subscriptions.</text>
+
+  <!-- Routing notes and caveats -->
+  <rect x="45" y="1230" width="1710" height="174" rx="12" fill="#eaf0f5" stroke="#cbd8e2"/>
+  <text x="70" y="1262" class="sectionTitle">ROUTING, PEERING &amp; DEPLOYMENT NOTES</text>
+  <line x1="610" y1="1278" x2="610" y2="1383" stroke="#cbd8e2"/>
+  <line x1="1170" y1="1278" x2="1170" y2="1383" stroke="#cbd8e2"/>
+  <text x="70" y="1294" class="small" font-weight="700">Route Server</text>
+  <text x="70" y="1317" class="small">Azure Firewall has no native BGP peering with</text>
+  <text x="70" y="1336" class="small">Route Server. Firewall steering is via UDRs.</text>
+  <text x="70" y="1367" class="tiny">Azure manages the Route Server and ER route exchange.</text>
+
+  <text x="640" y="1294" class="small" font-weight="700">Hub-to-hub</text>
+  <text x="640" y="1317" class="small">Global VNet peering is bidirectional with</text>
+  <text x="640" y="1336" class="small">forwarded traffic enabled. Spokes use their</text>
+  <text x="640" y="1355" class="small">regional hub gateway.</text>
+
+  <text x="1200" y="1294" class="small" font-weight="700">Prerequisites &amp; security</text>
+  <text x="1200" y="1317" class="small">Existing ExpressRoute circuit and private peering required.</text>
+  <text x="1200" y="1336" class="small">No public IPs on workload VMs; secrets belong in secure inputs.</text>
+  <text x="1200" y="1355" class="small">Protect Terraform state. All Azure resource charges apply.</text>
+  <text x="70" y="1391" class="tiny muted">Illustrates resources and routing declared by this repository; actual route propagation and reachability depend on Azure configuration and the ExpressRoute circuit.</text>
+</svg>
