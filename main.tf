@@ -14,13 +14,10 @@ locals {
     for region_key, region in var.regions : {
       for spoke_key, spoke in region.spokes :
       "${region_key}-${spoke_key}" => {
-        region_key            = region_key
-        spoke_key             = spoke_key
-        name                  = spoke.name
-        address_space         = spoke.address_space
-        vm_name               = spoke.vm_name
-        computer_name         = spoke.computer_name
-        bastion_subnet_prefix = region.hub.subnets["AzureBastionSubnet"]
+        region_key    = region_key
+        spoke_key     = spoke_key
+        name          = spoke.name
+        address_space = spoke.address_space
       }
     }
   ]...)
@@ -85,109 +82,6 @@ resource "azurerm_subnet" "spoke_workload" {
   resource_group_name  = azurerm_resource_group.network.name
   virtual_network_name = azurerm_virtual_network.spoke[each.key].name
   address_prefixes     = [each.value.address_space]
-}
-
-resource "azurerm_network_security_group" "spoke_workload" {
-  for_each = local.spoke_networks
-
-  name                = "${each.value.vm_name}-nsg"
-  location            = var.regions[each.value.region_key].location
-  resource_group_name = azurerm_resource_group.network.name
-  tags                = var.tags
-}
-
-resource "azurerm_network_security_rule" "allow_bastion_rdp" {
-  for_each = local.spoke_networks
-
-  name                        = "AllowBastionRdp"
-  priority                    = 100
-  direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "3389"
-  source_address_prefix       = each.value.bastion_subnet_prefix
-  destination_address_prefix  = "*"
-  resource_group_name         = azurerm_resource_group.network.name
-  network_security_group_name = azurerm_network_security_group.spoke_workload[each.key].name
-}
-
-resource "azurerm_network_security_rule" "deny_other_rdp" {
-  for_each = local.spoke_networks
-
-  name                        = "DenyOtherRdp"
-  priority                    = 110
-  direction                   = "Inbound"
-  access                      = "Deny"
-  protocol                    = "Tcp"
-  source_port_range           = "*"
-  destination_port_range      = "3389"
-  source_address_prefix       = "VirtualNetwork"
-  destination_address_prefix  = "*"
-  resource_group_name         = azurerm_resource_group.network.name
-  network_security_group_name = azurerm_network_security_group.spoke_workload[each.key].name
-}
-
-resource "azurerm_subnet_network_security_group_association" "spoke_workload" {
-  for_each = local.spoke_networks
-
-  subnet_id                 = azurerm_subnet.spoke_workload[each.key].id
-  network_security_group_id = azurerm_network_security_group.spoke_workload[each.key].id
-
-  depends_on = [
-    azurerm_subnet_route_table_association.spoke_east_west,
-    azurerm_network_security_rule.allow_bastion_rdp,
-    azurerm_network_security_rule.deny_other_rdp,
-  ]
-}
-
-resource "azurerm_network_interface" "spoke_vm" {
-  for_each = local.spoke_networks
-
-  name                = "${each.value.vm_name}-nic"
-  location            = var.regions[each.value.region_key].location
-  resource_group_name = azurerm_resource_group.network.name
-  tags                = var.tags
-
-  ip_configuration {
-    name                          = "internal"
-    subnet_id                     = azurerm_subnet.spoke_workload[each.key].id
-    private_ip_address_allocation = "Dynamic"
-  }
-
-  depends_on = [
-    azurerm_subnet_network_security_group_association.spoke_workload,
-  ]
-}
-
-resource "azurerm_windows_virtual_machine" "spoke" {
-  for_each = local.spoke_networks
-
-  name                = each.value.vm_name
-  computer_name       = each.value.computer_name
-  location            = var.regions[each.value.region_key].location
-  resource_group_name = azurerm_resource_group.network.name
-  size                = var.windows_vm_size
-  admin_username      = var.windows_vm_admin_username
-  admin_password      = var.windows_vm_admin_passwords[each.key]
-  network_interface_ids = [
-    azurerm_network_interface.spoke_vm[each.key].id
-  ]
-  provision_vm_agent        = true
-  automatic_updates_enabled = true
-  tags                      = var.tags
-
-  os_disk {
-    caching              = "ReadWrite"
-    storage_account_type = "Standard_LRS"
-  }
-
-  source_image_reference {
-    publisher = var.windows_image_publisher
-    offer     = var.windows_image_offer
-    sku       = var.windows_image_sku
-    version   = var.windows_image_version
-  }
 }
 
 resource "azurerm_virtual_network_peering" "hub_to_spoke" {

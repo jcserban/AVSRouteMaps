@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1450" viewBox="0 0 1800 1450" role="img" aria-labelledby="title description">
   <title id="title">AVSRouteMaps two-region Azure network infographic</title>
-  <desc id="description">A two-region Azure hub-and-spoke network with East US 2 and Central US hubs, three Windows VM spokes per region, Azure Firewall east-west inspection, ExpressRoute connectivity to an existing on-premises circuit, and regional Azure Bastion.</desc>
+  <desc id="description">A two-region Azure hub-and-spoke network with East US 2 and Central US hubs, three subnet-only spokes per region, Azure Firewall east-west inspection, ExpressRoute connectivity to an existing on-premises circuit, and regional Azure Bastion.</desc>
   <defs>
     <linearGradient id="header" x1="0" x2="1" y1="0" y2="1">
       <stop offset="0" stop-color="#102a43"/>
@@ -47,7 +47,7 @@
   <rect width="1800" height="128" fill="url(#header)"/>
   <text x="54" y="52" class="headerTag">TERRAFORM DEPLOYMENT OVERVIEW</text>
   <text x="54" y="91" class="title">AVSRouteMaps | Two-Region Azure Network</text>
-  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  2 hub VNets  |  6 spoke VNets  |  6 Windows VMs</text>
+  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  2 hub VNets  |  6 subnet-only spoke VNets</text>
   <text x="1745" y="84" text-anchor="end" class="subtitle">One existing ExpressRoute circuit  |  One customer datacenter</text>
 
   <!-- Regional panels -->
@@ -98,42 +98,33 @@
   <text x="487" y="550" class="serviceTitle">Azure Bastion Basic</text>
   <text x="465" y="572" class="small">Standard static public IP; browser-based private RDP</text>
 
-  <text x="70" y="627" class="sectionTitle">3 SPOKES | EACH WITH A PRIVATE WINDOWS TEST VM</text>
+  <text x="70" y="627" class="sectionTitle">3 SPOKE VNets | NETWORK SEGMENTATION ONLY</text>
   <rect x="65" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="79" y="664" class="serviceTitle">Spoke 1 | 10.36.20.0/24</text>
   <text x="79" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-1</text>
   <line x1="79" y1="697" x2="303" y2="697" stroke="#e0e9ef"/>
   <text x="79" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
-  <text x="79" y="741" class="small">Windows Server 2022 Gen2</text>
-  <text x="79" y="760" class="small">Standard_B2s | private IP only</text>
-  <text x="79" y="785" class="tiny mono">NTPUS-EUS2-Spoke1-VM-001</text>
-  <text x="79" y="811" class="tiny">NSG: RDP from regional Bastion</text>
-  <text x="79" y="828" class="tiny">denied from other VNet sources</text>
-  <text x="79" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <text x="79" y="741" class="small">East-west route via local firewall</text>
+  <text x="79" y="760" class="small">Hub peering with forwarding</text>
+  <text x="79" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
 
   <rect x="328" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="342" y="664" class="serviceTitle">Spoke 2 | 10.36.21.0/24</text>
   <text x="342" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-2</text>
   <line x1="342" y1="697" x2="566" y2="697" stroke="#e0e9ef"/>
   <text x="342" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
-  <text x="342" y="741" class="small">Windows Server 2022 Gen2</text>
-  <text x="342" y="760" class="small">Standard_B2s | private IP only</text>
-  <text x="342" y="785" class="tiny mono">NTPUS-EUS2-Spoke2-VM-001</text>
-  <text x="342" y="811" class="tiny">NSG: RDP from regional Bastion</text>
-  <text x="342" y="828" class="tiny">denied from other VNet sources</text>
-  <text x="342" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <text x="342" y="741" class="small">East-west route via local firewall</text>
+  <text x="342" y="760" class="small">Hub peering with forwarding</text>
+  <text x="342" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
 
   <rect x="591" y="640" width="254" height="230" rx="8" class="spoke"/>
   <text x="605" y="664" class="serviceTitle">Spoke 3 | 10.36.22.0/24</text>
   <text x="605" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-3</text>
   <line x1="605" y1="697" x2="830" y2="697" stroke="#e0e9ef"/>
   <text x="605" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
-  <text x="605" y="741" class="small">Windows Server 2022 Gen2</text>
-  <text x="605" y="760" class="small">Standard_B2s | private IP only</text>
-  <text x="605" y="785" class="tiny mono">NTPUS-EUS2-Spoke3-VM-001</text>
-  <text x="605" y="811" class="tiny">NSG: RDP from regional Bastion</text>
-  <text x="605" y="828" class="tiny">denied from other VNet sources</text>
-  <text x="605" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <text x="605" y="741" class="small">East-west route via local firewall</text>
+  <text x="605" y="760" class="small">Hub peering with forwarding</text>
+  <text x="605" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
   <rect x="65" y="883" width="800" height="43" rx="7" fill="#e5f2fb" stroke="#b9d7e9"/>
   <text x="465" y="910" text-anchor="middle" class="small" font-weight="700">Bidirectional hub-spoke peering | gateway transit | forwarded traffic enabled</text>
 
@@ -184,42 +175,33 @@
   <text x="1357" y="550" class="serviceTitle">Azure Bastion Basic</text>
   <text x="1335" y="572" class="small">Standard static public IP; browser-based private RDP</text>
 
-  <text x="940" y="627" class="sectionTitle">3 SPOKES | EACH WITH A PRIVATE WINDOWS TEST VM</text>
+  <text x="940" y="627" class="sectionTitle">3 SPOKE VNets | NETWORK SEGMENTATION ONLY</text>
   <rect x="935" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="949" y="664" class="serviceTitle">Spoke 1 | 10.37.20.0/24</text>
   <text x="949" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-1</text>
   <line x1="949" y1="697" x2="1173" y2="697" stroke="#e0e9ef"/>
   <text x="949" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
-  <text x="949" y="741" class="small">Windows Server 2022 Gen2</text>
-  <text x="949" y="760" class="small">Standard_B2s | private IP only</text>
-  <text x="949" y="785" class="tiny mono">NTPUS-CUS-Spoke1-VM-001</text>
-  <text x="949" y="811" class="tiny">NSG: RDP from regional Bastion</text>
-  <text x="949" y="828" class="tiny">denied from other VNet sources</text>
-  <text x="949" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <text x="949" y="741" class="small">East-west route via local firewall</text>
+  <text x="949" y="760" class="small">Hub peering with forwarding</text>
+  <text x="949" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
 
   <rect x="1198" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="1212" y="664" class="serviceTitle">Spoke 2 | 10.37.21.0/24</text>
   <text x="1212" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-2</text>
   <line x1="1212" y1="697" x2="1436" y2="697" stroke="#e0e9ef"/>
   <text x="1212" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
-  <text x="1212" y="741" class="small">Windows Server 2022 Gen2</text>
-  <text x="1212" y="760" class="small">Standard_B2s | private IP only</text>
-  <text x="1212" y="785" class="tiny mono">NTPUS-CUS-Spoke2-VM-001</text>
-  <text x="1212" y="811" class="tiny">NSG: RDP from regional Bastion</text>
-  <text x="1212" y="828" class="tiny">denied from other VNet sources</text>
-  <text x="1212" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <text x="1212" y="741" class="small">East-west route via local firewall</text>
+  <text x="1212" y="760" class="small">Hub peering with forwarding</text>
+  <text x="1212" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
 
   <rect x="1461" y="640" width="254" height="230" rx="8" class="spoke"/>
   <text x="1475" y="664" class="serviceTitle">Spoke 3 | 10.37.22.0/24</text>
   <text x="1475" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-3</text>
   <line x1="1475" y1="697" x2="1700" y2="697" stroke="#e0e9ef"/>
   <text x="1475" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
-  <text x="1475" y="741" class="small">Windows Server 2022 Gen2</text>
-  <text x="1475" y="760" class="small">Standard_B2s | private IP only</text>
-  <text x="1475" y="785" class="tiny mono">NTPUS-CUS-Spoke3-VM-001</text>
-  <text x="1475" y="811" class="tiny">NSG: RDP from regional Bastion</text>
-  <text x="1475" y="828" class="tiny">denied from other VNet sources</text>
-  <text x="1475" y="851" class="tiny" fill="#008272">No VM public IP</text>
+  <text x="1475" y="741" class="small">East-west route via local firewall</text>
+  <text x="1475" y="760" class="small">Hub peering with forwarding</text>
+  <text x="1475" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
   <rect x="935" y="883" width="800" height="43" rx="7" fill="#e8f3f8" stroke="#c3dce8"/>
   <text x="1335" y="910" text-anchor="middle" class="small" font-weight="700">Bidirectional hub-spoke peering | gateway transit | forwarded traffic enabled</text>
 
@@ -291,7 +273,7 @@
 
   <text x="1200" y="1294" class="small" font-weight="700">Prerequisites &amp; security</text>
   <text x="1200" y="1317" class="small">Existing ExpressRoute circuit and private peering required.</text>
-  <text x="1200" y="1336" class="small">No public IPs on workload VMs; secrets belong in secure inputs.</text>
+  <text x="1200" y="1336" class="small">Spoke VNets contain subnets only; workload VMs are not deployed.</text>
   <text x="1200" y="1355" class="small">Protect Terraform state. All Azure resource charges apply.</text>
   <text x="70" y="1391" class="tiny muted">Illustrates resources and routing declared by this repository; actual route propagation and reachability depend on Azure configuration and the ExpressRoute circuit.</text>
 </svg>

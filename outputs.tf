@@ -45,14 +45,6 @@ output "firewall_private_ips" {
   }
 }
 
-output "spoke_vm_private_ips" {
-  description = "Private IP addresses of the Windows VMs by region and spoke."
-  value = {
-    for spoke_key, nic in azurerm_network_interface.spoke_vm :
-    spoke_key => nic.ip_configuration[0].private_ip_address
-  }
-}
-
 output "express_route_gateway_ids" {
   description = "ExpressRoute virtual network gateway resource IDs by region."
   value = {

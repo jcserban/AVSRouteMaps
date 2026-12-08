@@ -7,20 +7,6 @@ firewall_sku_tier           = "Basic"
 express_route_gateway_sku   = "ErGw1AZ"
 workload_subnet_name        = "WorkloadSubnet"
 bastion_sku                 = "Basic"
-windows_vm_size             = "Standard_B2s"
-windows_vm_admin_username   = "azureadmin"
-windows_vm_admin_passwords = {
-  "eastus2-spoke_1"   = "P@ssw0rd"
-  "eastus2-spoke_2"   = "P@ssw0rd>"
-  "eastus2-spoke_3"   = "P@ssw0rd"
-  "centralus-spoke_1" = "P@ssw0rd"
-  "centralus-spoke_2" = "P@ssw0rd"
-  "centralus-spoke_3" = "P@ssw0rd"
-}
-windows_image_publisher     = "MicrosoftWindowsServer"
-windows_image_offer         = "WindowsServer"
-windows_image_sku           = "2022-datacenter-g2"
-windows_image_version       = "latest"
 express_route_circuit_id    = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-existing-network/providers/Microsoft.Network/expressRouteCircuits/erc-existing"
 on_prem_address_spaces      = ["10.100.0.0/16", "10.125.0.0/16"]
 express_route_authorization_keys = {}
@@ -62,20 +48,14 @@ regions = {
       spoke_1 = {
         name          = "NTPUS-EUS2-VN-Spoke-1"
         address_space = "10.36.20.0/24"
-        vm_name       = "NTPUS-EUS2-Spoke1-VM-001"
-        computer_name = "EUS2-S1-VM01"
       }
       spoke_2 = {
         name          = "NTPUS-EUS2-VN-Spoke-2"
         address_space = "10.36.21.0/24"
-        vm_name       = "NTPUS-EUS2-Spoke2-VM-001"
-        computer_name = "EUS2-S2-VM01"
       }
       spoke_3 = {
         name          = "NTPUS-EUS2-VN-Spoke-3"
         address_space = "10.36.22.0/24"
-        vm_name       = "NTPUS-EUS2-Spoke3-VM-001"
-        computer_name = "EUS2-S3-VM01"
       }
     }
   }
@@ -110,20 +90,14 @@ regions = {
       spoke_1 = {
         name          = "NTPUS-CUS-VN-Spoke-1"
         address_space = "10.37.20.0/24"
-        vm_name       = "NTPUS-CUS-Spoke1-VM-001"
-        computer_name = "CUS-S1-VM01"
       }
       spoke_2 = {
         name          = "NTPUS-CUS-VN-Spoke-2"
         address_space = "10.37.21.0/24"
-        vm_name       = "NTPUS-CUS-Spoke2-VM-001"
-        computer_name = "CUS-S2-VM01"
       }
       spoke_3 = {
         name          = "NTPUS-CUS-VN-Spoke-3"
         address_space = "10.37.22.0/24"
-        vm_name       = "NTPUS-CUS-Spoke3-VM-001"
-        computer_name = "CUS-S3-VM01"
       }
     }
   }

@@ -23,9 +23,9 @@ flowchart LR
                 EastSubnets -->|"GatewaySubnet"| EastGW
                 EastRS -.->|"Azure-managed route exchange"| EastGW
             end
-            EastSpoke1["Spoke 1 - 10.36.20.0/24<br/>WorkloadSubnet /24<br/>Windows Server 2022 Gen2<br/>Standard_B2s - private IP"]
-            EastSpoke2["Spoke 2 - 10.36.21.0/24<br/>WorkloadSubnet /24<br/>Windows Server 2022 Gen2<br/>Standard_B2s - private IP"]
-            EastSpoke3["Spoke 3 - 10.36.22.0/24<br/>WorkloadSubnet /24<br/>Windows Server 2022 Gen2<br/>Standard_B2s - private IP"]
+            EastSpoke1["Spoke 1 - 10.36.20.0/24<br/>WorkloadSubnet /24"]
+            EastSpoke2["Spoke 2 - 10.36.21.0/24<br/>WorkloadSubnet /24"]
+            EastSpoke3["Spoke 3 - 10.36.22.0/24<br/>WorkloadSubnet /24"]
             EastHub -->|"bidirectional peering; remote gateway; forwarding"| EastSpoke1
             EastHub -->|"bidirectional peering; remote gateway; forwarding"| EastSpoke2
             EastHub -->|"bidirectional peering; remote gateway; forwarding"| EastSpoke3
@@ -45,9 +45,9 @@ flowchart LR
                 CentralSubnets -->|"GatewaySubnet"| CentralGW
                 CentralRS -.->|"Azure-managed route exchange"| CentralGW
             end
-            CentralSpoke1["Spoke 1 - 10.37.20.0/24<br/>WorkloadSubnet /24<br/>Windows Server 2022 Gen2<br/>Standard_B2s - private IP"]
-            CentralSpoke2["Spoke 2 - 10.37.21.0/24<br/>WorkloadSubnet /24<br/>Windows Server 2022 Gen2<br/>Standard_B2s - private IP"]
-            CentralSpoke3["Spoke 3 - 10.37.22.0/24<br/>WorkloadSubnet /24<br/>Windows Server 2022 Gen2<br/>Standard_B2s - private IP"]
+            CentralSpoke1["Spoke 1 - 10.37.20.0/24<br/>WorkloadSubnet /24"]
+            CentralSpoke2["Spoke 2 - 10.37.21.0/24<br/>WorkloadSubnet /24"]
+            CentralSpoke3["Spoke 3 - 10.37.22.0/24<br/>WorkloadSubnet /24"]
             CentralHub -->|"bidirectional peering; remote gateway; forwarding"| CentralSpoke1
             CentralHub -->|"bidirectional peering; remote gateway; forwarding"| CentralSpoke2
             CentralHub -->|"bidirectional peering; remote gateway; forwarding"| CentralSpoke3
@@ -70,4 +70,4 @@ flowchart LR
 - Both regional firewall policies allow all IP protocols and ports between `10.36.0.0/16` and `10.37.0.0/16`. This is intentionally broad; narrow the policy before production use if workloads require least-privilege access.
 - Azure Route Server has `branch_to_branch_traffic_enabled` set. The diagram shows Azure-managed route exchange with the ExpressRoute gateway; there is no direct Azure Firewall BGP peering configured. Firewall forwarding is controlled by user-defined routes.
 - The on-premises prefixes shown are expected to be advertised over the existing circuit's BGP private peering. Terraform creates the two Azure gateway connections, but does not create the ExpressRoute circuit, configure the on-premises router, or install static routes for those prefixes.
-- Spoke NSGs allow RDP from the regional Bastion subnet and deny other RDP sources in `VirtualNetwork`; Bastion itself is omitted from this diagram to keep focus on routing and connectivity.
+- The six spokes contain workload subnets only; Terraform does not provision workload VMs, NICs, or NSGs. Bastion resources remain part of the hub design but are omitted from this diagram to keep focus on routing and connectivity.

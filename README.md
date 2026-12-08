@@ -11,9 +11,9 @@ For the resource relationships and routed traffic paths, see the
 ## Deployment inventory
 
 The configuration creates one resource group, two regional hub VNets, six spoke
-VNets, their peering and routing, and the Azure network and compute resources
-listed below. Names, address ranges, SKUs, VM image settings, and tags are
-provided through `variables.tf` and `terraform.tfvars`.
+VNets, their peering and routing, and the Azure network resources listed below.
+Names, address ranges, SKUs, and tags are provided through `variables.tf` and
+`terraform.tfvars`.
 
 | Region | Regional address space | Hub VNet | Hub address space |
 | --- | --- | --- | --- |
@@ -71,10 +71,10 @@ the firewall traffic path is controlled with user-defined routes.
 Each spoke contains:
 
 - One `WorkloadSubnet` using the spoke's full `/24` address space.
-- One Windows Server 2022 Datacenter Gen2 VM, size `Standard_B2s`, with a
-  private IP and no public IP.
-- One NIC and one NSG. The NSG allows RDP from that region's
-  `AzureBastionSubnet` and denies RDP from other `VirtualNetwork` sources.
+
+No virtual machines, NICs, NSGs, or other workload compute resources are
+deployed in the spokes. Bastion hosts are created in the hubs, but this
+configuration does not create target VMs.
 
 The workload subnet uses the entire spoke prefix. To add more subnet
 segmentation, update the spoke address/subnet configuration and route-table
@@ -94,8 +94,8 @@ associations.
   peering. `10.100.0.0/16` and `10.125.0.0/16` are the expected on-premises
   prefixes; the circuit must advertise them. These prefixes are not created
   as static Terraform routes.
-- Azure Bastion in each hub can connect to VMs in its peered spokes using
-  browser-based RDP.
+- Azure Bastion is deployed in each hub for private access to workloads that
+  may be added to the peered VNets; no Bastion target VMs are deployed here.
 
 The east-west Firewall Policy rule is intentionally broad: it allows every
 protocol and port between the two regional aggregate ranges. Review that access
@@ -111,16 +111,10 @@ configured.
 - For cross-subscription ExpressRoute links, provide a distinct authorization
   key for each regional VNet connection in
   `express_route_authorization_keys`.
-- Provide six unique Windows administrator passwords through a secure secret
-  store or the sensitive `windows_vm_admin_passwords` variable. The map keys
-  are `eastus2-spoke_1`, `eastus2-spoke_2`, `eastus2-spoke_3`,
-  `centralus-spoke_1`, `centralus-spoke_2`, and `centralus-spoke_3`.
-  Never commit these passwords. Terraform state contains them and must be
-  protected.
 
 Terraform outputs include regional and on-premises prefixes, hub and spoke
-VNet IDs, Route Server IDs, Bastion host IDs, Firewall private IPs, Windows VM
-private IPs, and ExpressRoute gateway IDs.
+VNet IDs, Route Server IDs, Bastion host IDs, Firewall private IPs, and
+ExpressRoute gateway IDs.
 
 ## Configure and deploy
 
@@ -129,8 +123,8 @@ configuration creates the two Azure gateway connections but does not create
 the circuit or configure the on-premises router. Confirm the circuit can link
 to both regional VNets and supports the required route advertisements.
 
-1. Copy `terraform.tfvars.example` to `terraform.tfvars`; supply real
-   subscription/circuit values and the Windows password map securely.
+1. Copy `terraform.tfvars.example` to `terraform.tfvars` and supply real
+   subscription/circuit values.
 2. Authenticate with Azure and select the target subscription:
 
    ```powershell
@@ -155,4 +149,4 @@ to both regional VNets and supports the required route advertisements.
 
 The default Terraform state is local. Configure a secured remote backend
 before using this configuration collaboratively or in production. Firewall,
-Bastion, public IP, gateway, and VM resources incur Azure charges.
+Bastion, public IP, and gateway resources incur Azure charges.

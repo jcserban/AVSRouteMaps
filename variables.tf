@@ -41,8 +41,6 @@ variable "regions" {
     spokes = map(object({
       name          = string
       address_space = string
-      vm_name       = string
-      computer_name = string
     }))
   }))
 
@@ -108,41 +106,5 @@ variable "workload_subnet_name" {
 
 variable "bastion_sku" {
   description = "Azure Bastion SKU."
-  type        = string
-}
-
-variable "windows_vm_size" {
-  description = "Azure VM size used for the Windows test VM in each spoke."
-  type        = string
-}
-
-variable "windows_vm_admin_username" {
-  description = "Local administrator account name for the Windows spoke VMs."
-  type        = string
-}
-
-variable "windows_vm_admin_passwords" {
-  description = "Unique local administrator passwords keyed by region-spoke key."
-  type        = map(string)
-  sensitive   = true
-}
-
-variable "windows_image_publisher" {
-  description = "Publisher of the Windows Server image."
-  type        = string
-}
-
-variable "windows_image_offer" {
-  description = "Offer of the Windows Server image."
-  type        = string
-}
-
-variable "windows_image_sku" {
-  description = "SKU of the Windows Server image."
-  type        = string
-}
-
-variable "windows_image_version" {
-  description = "Version of the Windows Server image; use latest to select the current image."
   type        = string
 }
