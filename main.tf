@@ -1,4 +1,19 @@
 locals {
+  vpn_gateway_regions = {
+    for region_key, region in var.regions : region_key => region
+    if region.vpn_gateway != null
+  }
+
+  vpn_public_ips = merge([
+    for region_key, region in local.vpn_gateway_regions : {
+      for index, name in region.vpn_gateway.public_ip_names :
+      "${region_key}.${index}" => {
+        region_key = region_key
+        name       = name
+      }
+    }
+  ]...)
+
   hub_subnets = merge([
     for region_key, region in var.regions : {
       for subnet_name, address_prefix in region.hub.subnets :
@@ -65,6 +80,44 @@ resource "azurerm_subnet" "hub" {
   address_prefixes     = [each.value.address_prefix]
 }
 
+resource "azurerm_public_ip" "vpn" {
+  for_each = local.vpn_public_ips
+
+  name                = each.value.name
+  location            = var.regions[each.value.region_key].location
+  resource_group_name = azurerm_resource_group.network.name
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  ip_version          = "IPv4"
+  zones               = ["1", "2", "3"]
+  tags                = var.tags
+}
+
+resource "azurerm_virtual_network_gateway" "regional_vpn" {
+  for_each = local.vpn_gateway_regions
+
+  name                = each.value.vpn_gateway.name
+  location            = each.value.location
+  resource_group_name = azurerm_resource_group.network.name
+  type                = "Vpn"
+  vpn_type            = "RouteBased"
+  sku                 = each.value.vpn_gateway.sku
+  active_active       = true
+  bgp_enabled         = false
+  tags                = var.tags
+
+  dynamic "ip_configuration" {
+    for_each = each.value.vpn_gateway.public_ip_names
+
+    content {
+      name                          = "ipconfig-${ip_configuration.key + 1}"
+      public_ip_address_id          = azurerm_public_ip.vpn["${each.key}.${ip_configuration.key}"].id
+      private_ip_address_allocation = "Dynamic"
+      subnet_id                     = azurerm_subnet.hub["${each.key}.GatewaySubnet"].id
+    }
+  }
+}
+
 resource "azurerm_virtual_network" "spoke" {
   for_each = local.spoke_networks
 
@@ -93,7 +146,8 @@ resource "azurerm_virtual_network_peering" "hub_to_spoke" {
   remote_virtual_network_id    = azurerm_virtual_network.spoke[each.key].id
   allow_virtual_network_access = true
   allow_forwarded_traffic      = true
-  allow_gateway_transit        = true
+  allow_gateway_transit        = false
+  use_remote_gateways          = false
 }
 
 resource "azurerm_virtual_network_peering" "spoke_to_hub" {
@@ -105,7 +159,8 @@ resource "azurerm_virtual_network_peering" "spoke_to_hub" {
   remote_virtual_network_id    = azurerm_virtual_network.hub[each.value.region_key].id
   allow_virtual_network_access = true
   allow_forwarded_traffic      = true
-  use_remote_gateways          = true
+  allow_gateway_transit        = false
+  use_remote_gateways          = false
 }
 
 resource "azurerm_virtual_network_peering" "hub_to_hub" {
@@ -304,46 +359,4 @@ resource "azurerm_subnet_route_table_association" "firewall_east_west" {
 
   subnet_id      = azurerm_subnet.hub["${each.key}.AzureFirewallSubnet"].id
   route_table_id = azurerm_route_table.firewall_east_west[each.key].id
-}
-
-resource "azurerm_public_ip" "express_route_gateway" {
-  for_each = var.regions
-
-  name                = each.value.gateway_public_ip_name
-  location            = each.value.location
-  resource_group_name = azurerm_resource_group.network.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  ip_version          = "IPv4"
-  tags                = var.tags
-}
-
-resource "azurerm_virtual_network_gateway" "express_route" {
-  for_each = var.regions
-
-  name                = each.value.gateway_name
-  location            = each.value.location
-  resource_group_name = azurerm_resource_group.network.name
-  type                = "ExpressRoute"
-  sku                 = var.express_route_gateway_sku
-  tags                = var.tags
-
-  ip_configuration {
-    name                 = "gateway-ip-configuration"
-    public_ip_address_id = azurerm_public_ip.express_route_gateway[each.key].id
-    subnet_id            = azurerm_subnet.hub["${each.key}.GatewaySubnet"].id
-  }
-}
-
-resource "azurerm_virtual_network_gateway_connection" "express_route" {
-  for_each = var.regions
-
-  name                       = each.value.gateway_connection_name
-  location                   = each.value.location
-  resource_group_name        = azurerm_resource_group.network.name
-  type                       = "ExpressRoute"
-  virtual_network_gateway_id = azurerm_virtual_network_gateway.express_route[each.key].id
-  express_route_circuit_id   = var.express_route_circuit_id
-  authorization_key          = try(var.express_route_authorization_keys[each.key], null)
-  tags                       = var.tags
 }

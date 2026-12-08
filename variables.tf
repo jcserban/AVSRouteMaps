@@ -19,7 +19,7 @@ variable "tags" {
 }
 
 variable "regions" {
-  description = "Regional hub, spoke, route server, firewall, and ExpressRoute gateway configuration."
+  description = "Regional hub, spoke, route server, firewall, Bastion, and optional VPN gateway configuration."
   type = map(object({
     location                           = string
     region_address_space               = string
@@ -30,9 +30,11 @@ variable "regions" {
     firewall_name                      = string
     firewall_public_ip_name            = string
     firewall_management_public_ip_name = string
-    gateway_name                       = string
-    gateway_public_ip_name             = string
-    gateway_connection_name            = string
+    vpn_gateway = optional(object({
+      name            = string
+      sku             = string
+      public_ip_names = tuple([string, string])
+    }))
     hub = object({
       name          = string
       address_space = string
@@ -48,35 +50,14 @@ variable "regions" {
     condition     = length(var.regions) == 2
     error_message = "Configure exactly two Azure regions."
   }
-}
-
-variable "on_prem_address_spaces" {
-  description = "On-premises address spaces expected to be advertised over ExpressRoute private peering."
-  type        = set(string)
 
   validation {
     condition = alltrue([
-      for prefix in var.on_prem_address_spaces : can(cidrnetmask(prefix))
+      for region in var.regions :
+      region.vpn_gateway == null ? true : length(toset(region.vpn_gateway.public_ip_names)) == 2
     ])
-    error_message = "Each on-premises address space must be a valid IPv4 CIDR prefix."
+    error_message = "Each active-active regional VPN gateway requires two distinct public IP names."
   }
-}
-
-variable "express_route_circuit_id" {
-  description = "Resource ID of the existing ExpressRoute circuit with private peering configured."
-  type        = string
-
-  validation {
-    condition     = can(regex("^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/expressRouteCircuits/[^/]+$", var.express_route_circuit_id))
-    error_message = "Provide a valid ExpressRoute circuit resource ID."
-  }
-}
-
-variable "express_route_authorization_keys" {
-  description = "Optional per-region ExpressRoute circuit authorization keys for cross-subscription VNet links."
-  type        = map(string)
-  default     = {}
-  sensitive   = true
 }
 
 variable "route_server_sku" {
@@ -94,11 +75,6 @@ variable "firewall_sku_tier" {
   type        = string
 }
 
-variable "express_route_gateway_sku" {
-  description = "ExpressRoute virtual network gateway SKU."
-  type        = string
-}
-
 variable "workload_subnet_name" {
   description = "Name of the workload subnet created in each spoke VNet."
   type        = string
@@ -107,4 +83,48 @@ variable "workload_subnet_name" {
 variable "bastion_sku" {
   description = "Azure Bastion SKU."
   type        = string
+}
+
+variable "additional_network" {
+  description = "Additional isolated hub and single-spoke network with a reserved gateway subnet, standalone public IP, and local network gateway."
+  type = object({
+    resource_group_name   = string
+    location              = string
+    public_ip_name        = string
+    hub_name              = string
+    hub_address_space     = string
+    gateway_subnet_prefix = string
+    spoke_name            = string
+    spoke_address_space   = string
+    local_network_gateway = object({
+      name             = string
+      address_prefixes = list(string)
+      bgp_settings = object({
+        asn                 = number
+        bgp_peering_address = string
+      })
+    })
+  })
+
+  validation {
+    condition = alltrue([
+      for prefix in [
+        var.additional_network.hub_address_space,
+        var.additional_network.gateway_subnet_prefix,
+        var.additional_network.spoke_address_space
+      ] : can(cidrnetmask(prefix))
+    ])
+    error_message = "Additional network address spaces and the gateway subnet must be valid IPv4 CIDR prefixes."
+  }
+
+  validation {
+    condition = (
+      length(var.additional_network.local_network_gateway.address_prefixes) > 0 &&
+      alltrue([
+        for prefix in var.additional_network.local_network_gateway.address_prefixes : can(cidrnetmask(prefix))
+      ])
+    )
+    error_message = "The local network gateway requires at least one valid IPv4 CIDR address prefix."
+  }
+
 }

@@ -5,11 +5,6 @@ output "regional_address_spaces" {
   }
 }
 
-output "on_prem_address_spaces" {
-  description = "On-premises prefixes expected to be learned over ExpressRoute."
-  value       = var.on_prem_address_spaces
-}
-
 output "hub_virtual_network_ids" {
   description = "Hub VNet resource IDs by region."
   value = {
@@ -45,9 +40,11 @@ output "firewall_private_ips" {
   }
 }
 
-output "express_route_gateway_ids" {
-  description = "ExpressRoute virtual network gateway resource IDs by region."
+output "additional_network" {
+  description = "Additional resource group and hub/spoke VNet IDs."
   value = {
-    for region_key, gateway in azurerm_virtual_network_gateway.express_route : region_key => gateway.id
+    resource_group_name = azurerm_resource_group.additional_network.name
+    hub_vnet_id         = azurerm_virtual_network.additional_hub.id
+    spoke_vnet_id       = azurerm_virtual_network.additional_spoke.id
   }
 }
