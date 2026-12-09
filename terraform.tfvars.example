@@ -7,6 +7,13 @@ firewall_sku_tier       = "Basic"
 workload_subnet_name    = "WorkloadSubnet"
 bastion_sku             = "Basic"
 
+# Circuit sites a/b default to 10.38.0.0/22 (eastus2, ASN 65011)
+# and 10.39.0.0/22 (centralus, ASN 65012), using managed VpnGw1AZ gateways.
+# No NVAs are deployed. Override circuit_sites to change those defaults.
+validation_vms_enabled = false
+diagnostics_enabled    = true
+# Supply TF_VAR_validation_admin_password securely before opting in to Windows VMs.
+
 additional_network = {
   resource_group_name   = "Onprem-RG-001"
   location              = "eastus2"
@@ -51,7 +58,7 @@ regions = {
       sku             = "VpnGw2AZ"
       public_ip_names = ["NTPUS-EUS2-VPN-PIP-001", "NTPUS-EUS2-VPN-PIP-002"]
       bgp_settings = {
-        asn = 65015
+        asn = 65515
       }
     }
 
@@ -99,7 +106,7 @@ regions = {
       sku             = "VpnGw2AZ"
       public_ip_names = ["NTPUS-CUS-VPN-PIP-001", "NTPUS-CUS-VPN-PIP-002"]
       bgp_settings = {
-        asn = 65516
+        asn = 65515
       }
     }
 

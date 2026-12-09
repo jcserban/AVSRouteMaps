@@ -68,65 +68,52 @@ resource "azurerm_local_network_gateway" "additional_network" {
       condition = (
         !contains(local.vpn_reserved_remote_asns, var.additional_network.vpn_gateway.bgp_settings.asn) &&
         alltrue([
-          for region in local.vpn_gateway_regions :
-          region.vpn_gateway.bgp_settings == null ? false : (
-            !contains(local.vpn_reserved_remote_asns, region.vpn_gateway.bgp_settings.asn) &&
-            region.vpn_gateway.bgp_settings.asn != var.additional_network.vpn_gateway.bgp_settings.asn
-          )
+          for site in var.circuit_sites :
+          !contains(local.vpn_reserved_remote_asns, site.asn) &&
+          site.asn != var.additional_network.vpn_gateway.bgp_settings.asn
         ])
       )
-      error_message = "Both regional VPN gateways must enable BGP with ASNs different from Onprem, and no gateway may use an Azure-reserved remote ASN in a site-to-site local network gateway definition."
+      error_message = "Only the on-premises and circuit gateways are LNG peers: their ASNs must be nonreserved and different. Regional ASN 65515 is required for Route Server and is not an LNG peer."
     }
   }
 }
 
-resource "azurerm_virtual_network_gateway_connection" "onprem_to_eastus2" {
-  name                               = "${azurerm_local_network_gateway.additional_network.name}-to-${azurerm_virtual_network_gateway.regional_vpn["eastus2"].name}"
-  location                           = azurerm_virtual_network_gateway.regional_vpn["eastus2"].location
-  resource_group_name                = azurerm_virtual_network_gateway.regional_vpn["eastus2"].resource_group_name
+resource "azurerm_virtual_network_gateway_connection" "circuit_to_onprem" {
+  for_each = var.circuit_sites
+
+  name                               = "${azurerm_local_network_gateway.additional_network.name}-to-${each.value.gateway_name}"
+  location                           = each.value.location
+  resource_group_name                = azurerm_resource_group.network.name
   type                               = "IPsec"
   connection_protocol                = "IKEv2"
-  virtual_network_gateway_id         = azurerm_virtual_network_gateway.regional_vpn["eastus2"].id
+  virtual_network_gateway_id         = azurerm_virtual_network_gateway.circuit[each.key].id
   local_network_gateway_id           = azurerm_local_network_gateway.additional_network.id
   bgp_enabled                        = true
   use_policy_based_traffic_selectors = false
   tags                               = var.tags
 }
 
-resource "azurerm_virtual_network_gateway_connection" "onprem_to_centralus" {
-  name                               = "${azurerm_local_network_gateway.additional_network.name}-to-${azurerm_virtual_network_gateway.regional_vpn["centralus"].name}"
-  location                           = azurerm_virtual_network_gateway.regional_vpn["centralus"].location
-  resource_group_name                = azurerm_virtual_network_gateway.regional_vpn["centralus"].resource_group_name
-  type                               = "IPsec"
-  connection_protocol                = "IKEv2"
-  virtual_network_gateway_id         = azurerm_virtual_network_gateway.regional_vpn["centralus"].id
-  local_network_gateway_id           = azurerm_local_network_gateway.additional_network.id
-  bgp_enabled                        = true
-  use_policy_based_traffic_selectors = false
-  tags                               = var.tags
-}
-
-resource "azurerm_local_network_gateway" "regional_vpn" {
-  for_each = local.vpn_public_ips
+resource "azurerm_local_network_gateway" "circuit" {
+  for_each = local.circuit_public_ips
 
   name                = "${each.value.name}-LNG"
   location            = var.additional_network.location
   resource_group_name = azurerm_resource_group.additional_network.name
-  gateway_address     = azurerm_public_ip.vpn[each.key].ip_address
-  address_space       = [var.regions[each.value.region_key].hub.address_space]
+  gateway_address     = azurerm_public_ip.circuit[each.key].ip_address
+  address_space       = [var.circuit_sites[each.value.site_key].address_space]
   tags                = var.tags
 
   bgp_settings {
-    asn = azurerm_virtual_network_gateway.regional_vpn[each.value.region_key].bgp_settings[0].asn
+    asn = azurerm_virtual_network_gateway.circuit[each.value.site_key].bgp_settings[0].asn
     bgp_peering_address = one([
-      for address in azurerm_virtual_network_gateway.regional_vpn[each.value.region_key].bgp_settings[0].peering_addresses :
+      for address in azurerm_virtual_network_gateway.circuit[each.value.site_key].bgp_settings[0].peering_addresses :
       address.default_addresses[0] if address.ip_configuration_name == each.value.ip_configuration_name
     ])
   }
 }
 
-resource "azurerm_virtual_network_gateway_connection" "additional_to_regional" {
-  for_each = local.vpn_public_ips
+resource "azurerm_virtual_network_gateway_connection" "onprem_to_circuit" {
+  for_each = local.circuit_public_ips
 
   name                               = "${azurerm_virtual_network_gateway.additional_network.name}-to-${each.value.name}"
   location                           = var.additional_network.location
@@ -134,15 +121,11 @@ resource "azurerm_virtual_network_gateway_connection" "additional_to_regional" {
   type                               = "IPsec"
   connection_protocol                = "IKEv2"
   virtual_network_gateway_id         = azurerm_virtual_network_gateway.additional_network.id
-  local_network_gateway_id           = azurerm_local_network_gateway.regional_vpn[each.key].id
+  local_network_gateway_id           = azurerm_local_network_gateway.circuit[each.key].id
   bgp_enabled                        = true
   use_policy_based_traffic_selectors = false
-  shared_key = (
-    each.value.region_key == "eastus2" ?
-    azurerm_virtual_network_gateway_connection.onprem_to_eastus2.shared_key :
-    azurerm_virtual_network_gateway_connection.onprem_to_centralus.shared_key
-  )
-  tags = var.tags
+  shared_key                         = azurerm_virtual_network_gateway_connection.circuit_to_onprem[each.value.site_key].shared_key
+  tags                               = var.tags
 }
 
 resource "azurerm_virtual_network" "additional_hub" {
@@ -182,7 +165,7 @@ resource "azurerm_virtual_network_peering" "additional_hub_to_spoke" {
   remote_virtual_network_id    = azurerm_virtual_network.additional_spoke.id
   allow_virtual_network_access = true
   allow_forwarded_traffic      = true
-  allow_gateway_transit        = false
+  allow_gateway_transit        = true
   use_remote_gateways          = false
 }
 
@@ -194,5 +177,10 @@ resource "azurerm_virtual_network_peering" "additional_spoke_to_hub" {
   allow_virtual_network_access = true
   allow_forwarded_traffic      = true
   allow_gateway_transit        = false
-  use_remote_gateways          = false
+  use_remote_gateways          = true
+
+  depends_on = [
+    azurerm_virtual_network_gateway.additional_network,
+    azurerm_virtual_network_peering.additional_hub_to_spoke
+  ]
 }

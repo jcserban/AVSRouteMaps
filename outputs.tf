@@ -54,18 +54,106 @@ output "additional_network" {
 }
 
 output "onprem_vpn_connection_id" {
-  description = "BGP-enabled site-to-site connection from OnPremLocalGateway-001 to the East US 2 VPN gateway."
-  value       = azurerm_virtual_network_gateway_connection.onprem_to_eastus2.id
+  description = "Deprecated alias: now the circuit A to on-premises connection, not a direct workload-hub connection."
+  value       = azurerm_virtual_network_gateway_connection.circuit_to_onprem["a"].id
 }
 
 output "centralus_vpn_connection_id" {
-  description = "BGP-enabled site-to-site connection from OnPremLocalGateway-001 to the Central US VPN gateway."
-  value       = azurerm_virtual_network_gateway_connection.onprem_to_centralus.id
+  description = "Deprecated alias: now the circuit B to on-premises connection, not a direct workload-hub connection."
+  value       = azurerm_virtual_network_gateway_connection.circuit_to_onprem["b"].id
 }
 
 output "onprem_return_connection_ids" {
-  description = "Reciprocal Onprem VPN connection IDs for both active-active public endpoints in each region."
+  description = "On-premises connections to the four circuit endpoints, keyed a.0, a.1, b.0 and b.1."
   value = {
-    for key, connection in azurerm_virtual_network_gateway_connection.additional_to_regional : key => connection.id
+    for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_circuit : key => connection.id
+  }
+}
+
+output "circuit_gateway_ids" {
+  description = "Managed active-active circuit-surrogate gateways. Neither site contains an NVA."
+  value       = { for key, gateway in azurerm_virtual_network_gateway.circuit : key => gateway.id }
+}
+
+output "backbone_connection_ids" {
+  description = "Four bidirectional VNet-to-VNet transport links, with one connection resource at each end."
+  value = {
+    for key, connection in azurerm_virtual_network_gateway_connection.circuit_to_region : key => {
+      circuit_end = connection.id
+      region_end  = azurerm_virtual_network_gateway_connection.region_to_circuit[key].id
+    }
+  }
+}
+
+output "route_summary_policy_ids" {
+  description = "Inbound spoke summarization policies; downstream learned routes must be verified before failover tests."
+  value       = { for key, policy in azapi_resource.regional_summary : key => policy.id }
+}
+
+output "validation_manifest" {
+  description = "Nonsecret input to scripts/Test-Lab.ps1. Export only this output, never the entire Terraform state."
+  value = {
+    schema_version        = 1
+    subscription_id       = var.subscription_id
+    expected_summaries    = sort([for region in var.regions : region.region_address_space])
+    spoke_prefixes        = sort([for spoke in local.spoke_networks : spoke.address_space])
+    onprem_gateway_id     = azurerm_virtual_network_gateway.additional_network.id
+    onprem_bgp_peer_ip    = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].peering_addresses[0].default_addresses[0]
+    onprem_resource_group = azurerm_resource_group.additional_network.name
+    learned_route_gateways = merge(
+      {
+        onprem = {
+          name                = azurerm_virtual_network_gateway.additional_network.name
+          resource_group_name = azurerm_resource_group.additional_network.name
+        }
+      },
+      {
+        for key, gateway in azurerm_virtual_network_gateway.circuit : key => {
+          name                = gateway.name
+          resource_group_name = azurerm_resource_group.network.name
+        }
+      }
+    )
+    customer_connections = {
+      for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_circuit : key => {
+        id        = connection.id
+        circuit   = local.circuit_public_ips[key].site_key
+        remote_ip = azurerm_public_ip.circuit[key].ip_address
+      }
+    }
+    backbone_connections = merge(
+      {
+        for key, connection in azurerm_virtual_network_gateway_connection.circuit_to_region : "circuit-${key}" => {
+          id      = connection.id
+          circuit = local.backbone_links[key].site_key
+        }
+      },
+      {
+        for key, connection in azurerm_virtual_network_gateway_connection.region_to_circuit : "region-${key}" => {
+          id      = connection.id
+          circuit = local.backbone_links[key].site_key
+        }
+      }
+    )
+    route_servers = {
+      for key, server in azurerm_route_server.regional : key => server.id
+    }
+    inspection = {
+      for key, region in var.regions : key => {
+        firewall_ip     = azurerm_firewall.regional[key].ip_configuration[0].private_ip_address
+        remote_prefixes = values(local.remote_destination_prefixes[key])
+      }
+    }
+    probes = {
+      for key, vm in azurerm_windows_virtual_machine.probe : key => {
+        vm_name             = vm.name
+        vm_id               = vm.id
+        nic_id              = azurerm_network_interface.probe[key].id
+        region              = local.probe_definitions[key].region
+        resource_group_name = local.probe_definitions[key].resource_group_name
+        private_ip          = cidrhost(local.probe_definitions[key].address_space, 10)
+      }
+    }
+    log_analytics_workspace_id = var.diagnostics_enabled ? azurerm_log_analytics_workspace.lab[0].workspace_id : null
   }
 }

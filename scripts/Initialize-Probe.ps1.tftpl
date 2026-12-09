@@ -1,0 +1,28 @@
+$ErrorActionPreference = 'Stop'
+$installation = Install-WindowsFeature -Name Web-Server, Web-Scripting-Tools
+if (-not $installation.Success) {
+    throw 'IIS installation failed.'
+}
+
+Import-Module WebAdministration
+if (@(Get-WebBinding -Name 'Default Web Site' -Protocol http).bindingInformation -notcontains '*:8080:') {
+    Set-WebBinding -Name 'Default Web Site' -BindingInformation '*:80:' -PropertyName Port -Value 8080
+}
+$jsonMime = Get-WebConfiguration -PSPath 'IIS:\' -Filter "system.webServer/staticContent/mimeMap[@fileExtension='.json']"
+if (-not $jsonMime) {
+    Add-WebConfigurationProperty -PSPath 'IIS:\' -Filter 'system.webServer/staticContent' -Name '.' -Value @{ fileExtension = '.json'; mimeType = 'application/json' }
+}
+$identity = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${identity_base64}'))
+Set-Content -LiteralPath 'C:\inetpub\wwwroot\health.json' -Value $identity -Encoding ASCII
+Set-Service -Name W3SVC -StartupType Automatic
+Start-Service -Name W3SVC
+
+$ruleName = 'PrivateLabValidationHttp'
+if (Get-NetFirewallRule | Where-Object { $_.Name -eq $ruleName }) {
+    Remove-NetFirewallRule -Name $ruleName
+}
+New-NetFirewallRule -Name $ruleName -DisplayName 'Private lab validation HTTP' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8080 -RemoteAddress '${source_prefixes}'.Split(',') | Out-Null
+$reply = Invoke-RestMethod -Uri 'http://127.0.0.1:8080/health.json' -TimeoutSec 10
+if ($reply.probe_id -ne ($identity | ConvertFrom-Json).probe_id) {
+    throw 'The local validation endpoint returned the wrong identity.'
+}

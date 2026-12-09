@@ -1,10 +1,15 @@
 # AVSRouteMaps Terraform
 
-Terraform configuration for a two-region Azure hub-and-spoke network, plus an
-simulated on-premises East US 2 hub and spoke in a separate resource group.
-Both original regional hubs have active-active, BGP-enabled VPN gateways.
-The Onprem hub has an active-standby gateway, with reciprocal IPsec/IKEv2
-connections to both regions.
+An NVA-free VPN lab approximating the
+[ExpressRoute maximum-resiliency model](https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency).
+Two independent managed transit gateways represent two circuits/peering
+locations. Each exposes two customer-facing tunnels and connects to **both**
+regional workload gateways, so either circuit can reach the same workloads.
+
+This is the desired configuration, not a claim about deployed resources.
+No Azure deployment or disruptive testing was performed for this change.
+Route Server summarization over this complete managed-gateway topology remains
+a **mandatory live pilot gate**, not an assumed or mock-verified capability.
 
 ![AVSRouteMaps two-region Azure network infographic](architecture-infographic.svg)
 
@@ -13,8 +18,9 @@ For the resource relationships and routed traffic paths, see the
 
 ## Deployment inventory
 
-The configuration creates two resource groups, three hub VNets, seven spoke
-VNets, their peering and routing, and the Azure network resources listed below.
+The configuration creates two resource groups, five hub/transit VNets, seven
+spoke VNets, five managed VPN gateways, and the services below. Seven private
+Windows Server validation VMs are optional and disabled by default.
 Names, address ranges, SKUs, and tags are provided through `variables.tf` and
 `terraform.tfvars`.
 
@@ -65,27 +71,58 @@ Each of the two original regional hubs contains:
 
 Azure Firewall does not support native BGP peering with Azure Route Server.
 The firewall traffic path is controlled with user-defined routes.
-Route Server's branch-to-branch setting is retained, but no BGP
-peers are configured for route exchange.
+Route Server integrates automatically with each co-located active-active VPN
+gateway, which must use ASN `65515`. No manual Route Server BGP peer resources,
+Firewall BGP peerings, Route Servers in the transit hubs, or NVAs are added.
 
 The East US 2 hub `NTPUS-EUS2-VN-EXR-HUB-PRD-001` also contains
 `NTPUS-EUS2-VPN-GW-001`: a route-based, active-active `VpnGw2AZ` VPN gateway.
 It uses `NTPUS-EUS2-VPN-PIP-001` and `NTPUS-EUS2-VPN-PIP-002`, both Standard
-static public IPs spanning zones 1/2/3. BGP is enabled with ASN `65015`.
+static public IPs spanning zones 1/2/3. BGP is enabled with ASN `65515`.
 The Central US hub `NTPUS-CUS-VN-EXR-HUB-PRD-001` contains
 `NTPUS-CUS-VPN-GW-001` with the same SKU and active-active, route-based
 configuration, using `NTPUS-CUS-VPN-PIP-001` and `NTPUS-CUS-VPN-PIP-002`
 as Standard static public IPs spanning zones 1/2/3. BGP is enabled with ASN
-`65516`, preserving the existing Azure configuration.
+`65515`, as required for Route Server integration.
 
-`OnPremLocalGateway-001-to-NTPUS-EUS2-VPN-GW-001` and
-`OnPremLocalGateway-001-to-NTPUS-CUS-VPN-GW-001` are BGP-enabled IPsec/IKEv2
-connections in the regional resource group. They share the local network
-gateway representing the Onprem VPN device, not either regional gateway.
-The Onprem gateway has four reciprocal connections: one for each of the two
-public endpoints in each active-active region. Each reciprocal connection
-uses the same shared key as its matching regional connection.
-Gateway transit remains disabled on all hub-spoke peerings.
+### Circuit surrogates and Route Server policy
+
+| Site | Location | Transit VNet | GatewaySubnet | Gateway | ASN |
+| --- | --- | --- | --- | --- | --- |
+| A | East US 2 | `10.38.0.0/22` | `10.38.0.128/27` | `Circuit-A-VNG`, active-active `VpnGw1AZ` | `65011` |
+| B | Central US | `10.39.0.0/22` | `10.39.0.128/27` | `Circuit-B-VNG`, active-active `VpnGw1AZ` | `65012` |
+
+Each transit gateway has two Standard static, zone-redundant public IPs and
+a BGP-enabled VNet-to-VNet link to each regional gateway. These four logical
+backbone links require eight Azure connection resources and can form four
+physical IPsec tunnels each between active-active gateways. They are internal
+transport, not additional customer-facing ExpressRoute links.
+
+The on-premises active-standby gateway connects to both endpoints of both
+transit gateways: four customer-facing tunnels. Two circuit-side connection
+resources plus four reciprocal on-premises resources describe these four
+tunnels, not six. Old direct on-premises/workload-hub connections are replaced,
+not retained as a bypass.
+
+Two Route Server maps match the exact configured regional spoke prefixes and
+**Replace** them with `10.36.0.0/16` or `10.37.0.0/16`. Six logical spoke virtual
+network connection objects attach these maps **inbound**; these objects do not
+create peering or VPN tunnels. Unmatched infrastructure routes remain allowed.
+The replacement removes original AS-path/community attributes. Summaries cover
+unused space and do not indicate individual spoke or VM health.
+
+The policy resources use AzAPI and the schema-validated `2026-03-01` network API.
+AzureRM's Virtual WAN connection schema requires unrelated routing-table fields,
+so it is not used for these Route Server-only connections. Maps are created
+before connection objects; peering and gateway transit must also be ready.
+The first route map upgrades Route Server, taking up to 30 minutes and adding
+charges. Gateway/spoke policy provisioning and end-to-end effects still require
+live verification in the target Azure environment.
+
+Microsoft documents that maps are **not supported on VPN VNet-to-VNet links**.
+No map is attached to those links here. Do not silently substitute native
+`summarizedGatewayPrefixes`: it does not satisfy this lab's Route Server-owned
+summarization requirement. See the [Route Server configuration and restrictions](https://learn.microsoft.com/en-us/azure/route-server/route-maps-how-to).
 
 ### Spoke services
 
@@ -93,9 +130,12 @@ Each spoke contains:
 
 - One `WorkloadSubnet` using the spoke's full `/24` address space.
 
-No virtual machines, NICs, NSGs, or other workload compute resources are
-deployed in the spokes. Bastion hosts are created in the hubs, but this
-configuration does not create target VMs.
+When `validation_vms_enabled = true`, each of the seven spokes also contains
+one Windows Server 2022 Azure Edition VM, private NIC, and NSG. No VM has a
+public IP or IP forwarding enabled. A Custom Script extension configures IIS
+on private TCP/8080 with an identity-bearing health response. NSGs allow probes
+from the seven spoke prefixes and RDP from the regional Bastion subnets, then
+deny other inbound traffic. The VMs are test endpoints, never NVAs.
 
 The workload subnet uses the entire spoke prefix. To add more subnet
 segmentation, update the spoke address/subnet configuration and route-table
@@ -112,48 +152,48 @@ it is not a separately deployed stack. The example creates:
 | VPN public IP | `Onprem-VPN-PIP-001`; existing Standard static IPv4, zones 1/2/3, attached to the Onprem gateway |
 | VPN gateway | `Onprem-VNG-001`; route-based `VpnGw1AZ`, active-standby, BGP ASN `65521` |
 | Local network gateway | `OnPremLocalGateway-001`; derives the Onprem public endpoint, ASN, BGP peer and hub prefix from the gateway resources |
-| Regional endpoint definitions | Four local network gateways named `<regional-public-IP-name>-LNG`, one per regional gateway public IP |
-| Reciprocal VPN connections | Four `Onprem-VNG-001-to-<regional-public-IP-name>` IPsec/IKEv2 connections with BGP enabled |
+| Circuit endpoint definitions | Four local network gateways named `<circuit-public-IP-name>-LNG`, one per transit endpoint |
+| Reciprocal VPN connections | Four `Onprem-VNG-001-to-<circuit-public-IP-name>` IPsec/IKEv2 connections with BGP enabled |
 | Hub VNet | `Onprem-VN-HUB-001`, `10.100.0.0/22` |
 | GatewaySubnet | `10.100.0.128/27`, used by `Onprem-VNG-001` |
 | Spoke VNet | `Onprem-VN-Spoke-1`, `10.100.20.0/24` |
 | WorkloadSubnet | Spoke's full `10.100.20.0/24` |
 
-Bidirectional hub-spoke peering enables network access and forwarded traffic,
-with gateway transit and remote gateway usage disabled. The additional
-network does not add Firewall, Route Server, Bastion, or workload VMs.
-The hub connects to both original regional hubs through VPN, not VNet peering.
-The original east-west UDRs and firewall policies are unchanged.
+All seven hub-to-spoke peerings enable gateway transit. Each spoke uses only
+its own hub's remote gateway. The on-premises location and active-standby mode
+remain unchanged; no Firewall, Route Server, or Bastion is added there.
+Use Run Command for the on-premises Windows VM; do not assume Basic Bastion
+can target it across VPN.
 
 A local network gateway is a remote-device definition, not a VPN device.
 `OnPremLocalGateway-001` now represents the real, simulated Onprem gateway
 using `Onprem-VPN-PIP-001` and the BGP address Azure assigns to its IP
 configuration. The reciprocal endpoint definitions similarly derive each
-regional public IP and its matching BGP peer, including both active-active
+transit public IP and its matching BGP peer, including both active-active
 instances. Do not copy regional gateway addresses into the Onprem definition.
-All remote ASNs must be nonreserved and differ from the Onprem ASN. East US 2
-uses `65015` instead of Azure's default `65515`, which cannot be used as a
-remote ASN in these local network gateway definitions.
+Only the on-premises and transit ASNs appear as LNG peers. Those ASNs must be
+nonreserved and different. ASN `65515` is deliberately required on regional
+managed gateways and does not appear in an LNG. The two regional gateways are
+not directly BGP-peered with one another.
 
 ## Connectivity and traffic flow
 
 - Each regional hub and its three spokes are peered in both directions.
-  Forwarded traffic is enabled; gateway transit and remote gateways are disabled.
+  Forwarding and gateway transit are enabled, with remote gateways used only
+  from spoke to its own hub.
 - The two hub VNets are globally peered with forwarded traffic enabled.
-- Each original regional workload subnet has a route for the other region's `/16` to its local
-  Azure Firewall.
-- Each `AzureFirewallSubnet` has a route for the other region's `/16` to the
+- Each regional workload subnet has routes for the remote hub `/22`, each
+  remote spoke `/24`, and the remote `/16` fallback to its local Azure Firewall.
+- Each `AzureFirewallSubnet` has the same remote-prefix coverage to the
   remote regional firewall. Cross-region flows therefore traverse both
   firewalls, and the return path traverses them in reverse.
-- Both regional gateways have BGP-enabled IPsec/IKEv2 connections to
-  `OnPremLocalGateway-001`, representing `Onprem-VNG-001`. Four reciprocal
-  Onprem connections cover both public endpoints in each regional gateway.
-  No VNet-to-VNet connection resources are used.
-- Hub-spoke gateway transit and remote gateways remain disabled, including
-  in Onprem. VPN/BGP establishment does not enable VPN access to all spokes.
-  No workload VMs are deployed for application-level connectivity testing.
-- Azure Bastion is deployed in each hub for private access to workloads that
-  may be added to the peered VNets; no Bastion target VMs are deployed here.
+- Equal-prefix UDRs take precedence over BGP/system routes. The more-specific
+  UDRs prevent native/BGP `/24` or `/22` routes from bypassing a `/16` UDR.
+  BGP propagation remains enabled. Hybrid on-premises/spoke traffic uses
+  gateway transit; it is **not newly forced through the firewalls**.
+- Either transit site connects on-premises to both regional workload gateways.
+  Cross-region east-west inspection still uses global hub peering, not the
+  simulated circuit backbone.
 
 The east-west Firewall Policy rule is intentionally broad: it allows every
 protocol and port between the two regional aggregate ranges. Review that access
@@ -175,38 +215,151 @@ configured.
 - `additional_network.local_network_gateway` supplies only the name.
   Endpoint, hub prefix, ASN and Azure-assigned BGP peer are derived from the
   actual Onprem resources; manual remote-IP/BGP inputs are no longer used.
-- The regional connections omit `shared_key`, so Azure generates their keys.
-  Reciprocal connections reference the matching regional key automatically.
-  The existing East US 2 key is retained. The provider stores sensitive keys
+- Circuit-side S2S and backbone connections omit `shared_key`, allowing Azure
+  to generate keys. Reciprocal connections reference the matching connection's
+  key. Replacement connections can receive new keys. The provider stores keys
   in Terraform state; protect state and saved plans and never commit or print
   their contents.
-- `regions.<region>.vpn_gateway` configures each regional gateway name, SKU,
-  and two public IP names. Optional `bgp_settings.asn` enables BGP with the
-  specified ASN; omitting it leaves BGP disabled. Omit `vpn_gateway` for regions
-  without a gateway in other topologies. This topology requires both regional
-  gateways with BGP enabled and nonreserved remote ASNs.
+- `regions.<region>.vpn_gateway` requires BGP ASN `65515` and two public IPs.
+- `circuit_sites` defaults to sites A and B above; locations, ASNs, gateway
+  names/SKUs, and prefixes can be overridden. Address-plan validation rejects
+  overlapping hub/spoke/transit VNets and summaries that do not contain their
+  regional spokes.
+- `diagnostics_enabled` defaults to true: a 30-day Log Analytics workspace
+  collects supported gateway, Route Server, and Firewall log/metric categories.
+  Categories are discovered from each resource rather than inventing unsupported
+  Route Server log names. Workspace ingestion and seven Windows VMs add costs.
 
 Terraform outputs include regional prefixes, hub and spoke VNet IDs,
 Route Server IDs, Bastion host IDs, and Firewall private IPs.
 The `additional_network` output includes resource and VNet IDs plus the
 Onprem gateway ID, public endpoint, ASN and BGP peer.
-`onprem_vpn_connection_id` retains the East US 2 connection ID;
-`centralus_vpn_connection_id` and `onprem_return_connection_ids` expose the
-other connection IDs without exposing shared keys.
+`circuit_gateway_ids`, `backbone_connection_ids`, and `route_summary_policy_ids`
+describe the new topology. Legacy connection output names are deprecated:
+`onprem_vpn_connection_id` now aliases circuit A and `centralus_vpn_connection_id`
+aliases circuit B, not direct regional connections. Return-connection map keys
+are now `a.0`, `a.1`, `b.0`, `b.1`. No shared keys or VM passwords are outputs.
 
 With Terraform 1.9 or later (for plan-time test overrides), validate the network topology without Azure access:
 
 ```powershell
 terraform test '-var-file=terraform.tfvars.example'
+Invoke-Pester -Script .\tests\Validation.Tests.ps1
 ```
 
-The tests use a mock Azure provider; they do not deploy resources or verify
-live connectivity.
+Terraform tests use mock providers. Pester tests exercise local validation
+logic only. Neither deploys resources or proves live Azure routing. If local
+script policy blocks Pester, use an approved process-only execution policy;
+do not change machine-wide policy for this lab.
+
+## Optional Windows Server credentials
+
+Keep `validation_vms_enabled = false` until credentials and VM costs are
+approved. To prepare a future plan without writing a password to a variable file:
+
+```powershell
+$password = Read-Host 'Windows lab administrator password' -AsSecureString
+$env:TF_VAR_validation_admin_password = [Net.NetworkCredential]::new('', $password).Password
+try {
+    terraform plan '-var=validation_vms_enabled=true' -out=reviewed.tfplan
+} finally {
+    Remove-Item Env:\TF_VAR_validation_admin_password
+    $password.Dispose()
+}
+```
+
+The default size is `Standard_D2s_v5`, with a Generation 2 Windows Server 2022
+Azure Edition image and Trusted Launch. Changing sizes requires compatible
+image/security support. The password must satisfy Azure Windows complexity
+rules. Sensitive Terraform inputs still appear in state and saved plans:
+protect both, use a secured backend, and never commit or print them.
+
+## Live validation gates and failure matrix
+
+These are **future operator actions**, not tests executed by this change.
+Do not inject faults without separate approval and an out-of-band restoration
+procedure. The script makes no gateway, connection, key, or routing changes.
+`All` mode executes read-only probe code inside Windows VMs through Azure Run
+Command; actual HTTP packets use private spoke addresses, not public endpoints.
+
+After an approved deployment, export only the nonsecret manifest:
+
+```powershell
+terraform output -json validation_manifest | Out-File .\lab-validation.json -Encoding utf8
+.\scripts\Test-Lab.ps1 -ManifestPath .\lab-validation.json -Mode Routes
+```
+
+**Gate 1:** at on-premises and both transit gateways, learn both regional `/16`
+summaries and no exported individual spoke prefixes, their more-specifics, or
+intermediate spoke aggregates. Verify transit advertisements toward on-premises
+too. Other hub/infrastructure routes may remain. Route Server **On-link**
+entries alone are not export evidence. Verify native internal `/24` forwarding
+is intact using effective NIC routes and private probes. If gateway-native
+spoke advertisements bypass the map, or the policy API is rejected, **stop**:
+this candidate has not met the Route Server requirement. Do not proceed to
+failure testing or describe summarization as working.
+
+**Gate 2:** with Windows VMs deployed, run the all-pairs baseline:
+
+```powershell
+.\scripts\Test-Lab.ps1 -ManifestPath .\lab-validation.json
+```
+
+All seven VMs concurrently probe all other private endpoints and verify their
+identities. The script also checks customer/backbone connection state, rejects
+unexpected on-premises bypass connections, and verifies active spoke inspection
+UDRs. Evidence is written under the ignored `validation-evidence` directory.
+Keep VM UTC clocks synchronized.
+
+**Inspection evidence:** in the Log Analytics workspace, correlate the test's
+TCP/8080 source/destination flows in **both** regional Firewall network logs,
+in each direction. Allow for log ingestion delay. The script captures effective
+NIC routes but does not automatically certify paired Firewall log evidence;
+its completion is not an inspection/security sign-off.
+
+| Scenario argument | Operator-verified fault | Expected private data plane |
+| --- | --- | --- |
+| `baseline` | All four customer tunnels and backbone links connected | All pairs succeed |
+| `tunnel-a0-down`, `tunnel-a1-down`, `tunnel-b0-down`, `tunnel-b1-down` | Exactly that customer endpoint connection down | All pairs recover through remaining paths |
+| `circuit-a-down`, `circuit-b-down` | Both customer tunnels on that circuit down; backbone intact | Both regions remain reachable through the other circuit |
+| `site-a-down`, `site-b-down` | Customer tunnels AND both directions of that transit site's two backbone links down | Both regions remain reachable through the surviving site |
+| `both-circuits-down` | All four customer tunnels down; backbone intact | Hybrid probes fail; regional/local probes still succeed; on-premises summaries withdraw |
+| `restored` | Restore every changed setting; all connections connected | All pairs and route/inspection checks pass again |
+
+For each approved, manually applied fault, supply the successful full baseline
+evidence and the UTC time at which the fault was actually verified:
+
+```powershell
+.\scripts\Test-Lab.ps1 -ManifestPath .\lab-validation.json `
+    -Scenario circuit-a-down -AcknowledgeFaultTesting `
+    -BaselineEvidencePath '<successful-baseline-evidence.json>' `
+    -FaultVerifiedAtUtc '<verified-fault-time-in-UTC>'
+```
+
+The lab gate is convergence within **300 seconds**, followed by **30 consecutive
+one-second samples** with the expected outcome. This is not an ExpressRoute SLA.
+Faults and restoration must also be verified in the Azure connection/tunnel
+views; a gateway reset alone is not proof of persistent isolation. Never reset
+the shared on-premises gateway to simulate one circuit failing. Preserve any
+changed settings and secrets securely and restore them after every scenario;
+the validator deliberately does not automate destructive fault injection.
+Its state checks require connection resources to remain present. Use an
+approved persistent per-connection fault method, such as a temporary one-sided
+key mismatch with secure key backup/restoration, rather than deleting gateways.
+Changing a circuit-side S2S key affects both customer tunnels on that circuit;
+single-tunnel tests must target only the corresponding on-premises connection.
+
+This remains a simulation: VPN adds its own tunnels/failure domains, on-premises
+is still one active-standby gateway in East US 2, and that location is shared
+with circuit A and East workloads. "Site down" means the **transit gateway and
+its links**, not an entire Azure-region outage. The design is not physically
+independent ExpressRoute connectivity or a regional-disaster test.
 
 ## Configure and deploy
 
 1. Copy `terraform.tfvars.example` to `terraform.tfvars` and supply real
-   subscription and network values, including `additional_network`.
+   subscription and network values. Review the new `circuit_sites` defaults,
+   regional ASN changes, diagnostics costs, and optional Windows credentials.
 2. Authenticate with Azure and select the target subscription:
 
    ```powershell
@@ -234,24 +387,28 @@ before using this configuration collaboratively or in production. Firewall,
 Bastion, Route Server, VPN gateways, and public IP resources incur Azure charges.
 VPN gateway provisioning commonly takes 30-60 minutes.
 
-For an existing deployment, do not apply a full plan that includes unrelated
-public-IP replacements or service changes. Deploy only the reviewed VPN
-resources independently through ARM when necessary and import them at their
-matching Terraform resource addresses. Preserve existing public IPs, the
-East US 2 connection and its key; do not apply an unrelated full plan.
+Do not apply unrelated public-IP replacements or service changes. No plan or
+apply against Azure was run for this change. Code-only tests cannot verify
+subscription quotas, service/API availability, policy provisioning, Windows
+bootstrap, or actual route propagation.
 
 ## Updating gateways in an existing deployment
 
-Review a fresh Terraform plan before applying. This change adds the Onprem
-gateway using the existing public IP and GatewaySubnet, corrects the shared
-local network gateway to represent Onprem, and adds Central US and reciprocal
-connections. East US 2's ASN changes from `65515` to `65015`; Central US remains
-`65516`, and Onprem uses `65521`. ASN changes can interrupt BGP sessions.
+Discard old saved plans, including any existing `main.tfplan`. Back up state
+securely and review a fresh plan in an approved maintenance window. Both
+regional ASNs change (`65015`/`65516` to `65515`), interrupting BGP. New managed
+transit hubs and links are added; direct regional S2S paths are replaced.
+`moved.tf` maps old Terraform connection/LNG addresses to circuit-role addresses;
+it does **not** prevent Azure replacement when gateway endpoints/names change.
 
-Add `additional_network.vpn_gateway` to existing variable sources and remove
-the old local network gateway `gateway_address`, `address_prefixes` and
-`bgp_settings` inputs. Those settings are now derived from the real gateway
-instead of accidentally pointing a regional gateway back to itself.
-Existing VNet names containing `EXR`, peerings, routes, firewalls, Route Servers,
-and Bastion definitions are retained. Discard old saved plans; do not apply a
-plan generated before these changes.
+Existing regional VNets, gateway public IPs, Firewalls, Bastion, and the
+on-premises gateway/location are retained. Arrange a reviewed staged cutover
+and rollback, prove the summary pilot, and verify old direct paths are absent.
+This is not a zero-downtime migration or an instruction to apply blindly.
+
+After the first route map upgrade, Microsoft documents that older Route Server
+delete APIs can fail with `RouteServerHasAssociatedHubIPConfigurationCannotBeDeleted`.
+AzureRM 4.81 uses an older network API. For an explicitly approved future teardown,
+follow the [documented current-API deletion procedure](https://learn.microsoft.com/en-us/azure/route-server/route-maps-how-to#azure-cli-or-azure-powershell-commands-fail-after-you-create-a-route-map)
+and reconcile Terraform state; do not assume an unreviewed `terraform destroy`
+can clean up an upgraded Route Server. No out-of-band deletion hook is installed.

@@ -19,7 +19,7 @@ variable "tags" {
 }
 
 variable "regions" {
-  description = "Regional hub, spoke, route server, firewall, Bastion, and optional VPN gateway configuration."
+  description = "Two workload regions with Route Server, active-active ASN 65515 VPN gateways, and regional /16 spoke summaries."
   type = map(object({
     location                           = string
     region_address_space               = string
@@ -50,8 +50,11 @@ variable "regions" {
   }))
 
   validation {
-    condition     = length(var.regions) == 2
-    error_message = "Configure exactly two Azure regions."
+    condition = (
+      length(var.regions) == 2 &&
+      length(toset([for region in var.regions : region.region_address_space])) == 2
+    )
+    error_message = "Configure exactly two Azure regions with distinct regional /16 summaries."
   }
 
   validation {
@@ -60,6 +63,94 @@ variable "regions" {
       region.vpn_gateway == null ? true : length(toset(region.vpn_gateway.public_ip_names)) == 2
     ])
     error_message = "Each active-active regional VPN gateway requires two distinct public IP names."
+  }
+
+  validation {
+    condition = alltrue([
+      for region in var.regions : try(region.vpn_gateway.bgp_settings.asn == 65515, false)
+    ])
+    error_message = "Both workload regions require BGP-enabled VPN gateways with ASN 65515 for co-located Route Server integration."
+  }
+
+  validation {
+    condition = try(alltrue([
+      for region in var.regions :
+      can(cidrnetmask(region.region_address_space)) &&
+      split("/", region.region_address_space)[1] == "16" &&
+      cidrhost(region.region_address_space, 0) == split("/", region.region_address_space)[0] &&
+      length(region.spokes) > 0 &&
+      alltrue([
+        for prefix in concat([region.hub.address_space], [for spoke in region.spokes : spoke.address_space]) :
+        can(cidrnetmask(prefix)) &&
+        tonumber(split("/", prefix)[1]) > 16 &&
+        cidrhost(prefix, 0) == split("/", prefix)[0] &&
+        cidrhost("${cidrhost(prefix, 0)}/16", 0) == cidrhost(region.region_address_space, 0)
+      ])
+    ]), false)
+    error_message = "Each regional summary must be a canonical IPv4 /16 containing its canonical, more-specific hub and spoke prefixes."
+  }
+}
+
+variable "circuit_sites" {
+  description = "Two independent managed active-active VPN transit hubs, each connected to both workload regions. These are circuit surrogates, not NVAs."
+  type = map(object({
+    location              = string
+    hub_name              = string
+    address_space         = string
+    gateway_subnet_prefix = string
+    gateway_name          = string
+    gateway_sku           = string
+    public_ip_names       = tuple([string, string])
+    asn                   = number
+  }))
+
+  default = {
+    a = {
+      location              = "eastus2"
+      hub_name              = "Circuit-A-Transit-VNet"
+      address_space         = "10.38.0.0/22"
+      gateway_subnet_prefix = "10.38.0.128/27"
+      gateway_name          = "Circuit-A-VNG"
+      gateway_sku           = "VpnGw1AZ"
+      public_ip_names       = ["Circuit-A-VPN-PIP-001", "Circuit-A-VPN-PIP-002"]
+      asn                   = 65011
+    }
+    b = {
+      location              = "centralus"
+      hub_name              = "Circuit-B-Transit-VNet"
+      address_space         = "10.39.0.0/22"
+      gateway_subnet_prefix = "10.39.0.128/27"
+      gateway_name          = "Circuit-B-VNG"
+      gateway_sku           = "VpnGw1AZ"
+      public_ip_names       = ["Circuit-B-VPN-PIP-001", "Circuit-B-VPN-PIP-002"]
+      asn                   = 65012
+    }
+  }
+
+  validation {
+    condition = (
+      toset(keys(var.circuit_sites)) == toset(["a", "b"]) &&
+      length(toset([for site in var.circuit_sites : site.location])) == 2 &&
+      length(toset([for site in var.circuit_sites : site.asn])) == 2 &&
+      length(toset(flatten([for site in var.circuit_sites : site.public_ip_names]))) == 4
+    )
+    error_message = "Configure circuit sites a and b in different regions, with different ASNs and four distinct public IP names."
+  }
+
+  validation {
+    condition = try(alltrue([
+      for site in var.circuit_sites :
+      can(cidrnetmask(site.address_space)) &&
+      can(cidrnetmask(site.gateway_subnet_prefix)) &&
+      tonumber(split("/", site.gateway_subnet_prefix)[1]) <= 27 &&
+      tonumber(split("/", site.gateway_subnet_prefix)[1]) > tonumber(split("/", site.address_space)[1]) &&
+      cidrhost(site.address_space, 0) == split("/", site.address_space)[0] &&
+      cidrhost(site.gateway_subnet_prefix, 0) == split("/", site.gateway_subnet_prefix)[0] &&
+      cidrhost("${cidrhost(site.gateway_subnet_prefix, 0)}/${split("/", site.address_space)[1]}", 0) == cidrhost(site.address_space, 0) &&
+      contains(["VpnGw1AZ", "VpnGw2AZ", "VpnGw3AZ"], site.gateway_sku) &&
+      floor(site.asn) == site.asn && site.asn >= 64512 && site.asn <= 65534
+    ]), false)
+    error_message = "Circuit sites require canonical IPv4 ranges, a contained GatewaySubnet of /27 or larger, a Generation 1-compatible VpnGw1AZ/2AZ/3AZ SKU, and a private 16-bit ASN."
   }
 }
 

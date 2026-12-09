@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1700" viewBox="0 0 1800 1700" role="img" aria-labelledby="title description">
-  <title id="title">AVSRouteMaps two-region Azure network infographic</title>
-  <desc id="description">A two-region Azure network with East US 2 and Central US hubs, three spokes per original hub, Azure Firewall east-west inspection, regional Bastion, and a simulated Onprem East US 2 hub and spoke in a separate resource group. Both regional hubs have active-active BGP-enabled VPN gateways. The Onprem hub has an active-standby gateway with six IPsec/IKEv2 connections in total, including reciprocal connections for both public endpoints in each region.</desc>
+  <title id="title">AVSRouteMaps NVA-free maximum-resiliency VPN simulation</title>
+  <desc id="description">Desired configuration, not verified deployed state. Two managed active-active transit gateways represent circuits A and B. Four customer-facing tunnels connect the simulated on-premises gateway to their endpoints. Both transit gateways connect to both regional workload gateways. Regional Route Servers apply inbound spoke summaries, gateway transit is enabled, and seven private Windows Server probes are optional. No NVAs are deployed. Live route summarization and failover must be verified.</desc>
   <defs>
     <linearGradient id="header" x1="0" x2="1" y1="0" y2="1">
       <stop offset="0" stop-color="#102a43"/>
@@ -45,10 +45,10 @@
 
   <rect width="1800" height="1700" fill="#f2f6fa"/>
   <rect width="1800" height="128" fill="url(#header)"/>
-  <text x="54" y="52" class="headerTag">TERRAFORM DEPLOYMENT OVERVIEW</text>
-  <text x="54" y="91" class="title">AVSRouteMaps | Two-Region Azure Network</text>
-  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  3 hub VNets  |  7 subnet-only spoke VNets</text>
-  <text x="1745" y="84" text-anchor="end" class="subtitle">Three VPN gateways  |  Two resource groups</text>
+  <text x="54" y="52" class="headerTag">DESIRED CONFIGURATION | LIVE SUMMARY PILOT REQUIRED</text>
+  <text x="54" y="91" class="title">AVSRouteMaps | NVA-Free Resiliency Lab</text>
+  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  5 hub/transit VNets  |  7 spokes</text>
+  <text x="1745" y="84" text-anchor="end" class="subtitle">Five managed VPN gateways  |  Optional Windows Server probes</text>
 
   <!-- Regional panels -->
   <rect x="45" y="150" width="840" height="795" rx="14" class="region"/>
@@ -78,7 +78,7 @@
   <circle cx="470" cy="299" r="8" fill="#0877c9"/>
   <text x="487" y="302" class="serviceTitle">Azure Route Server | Standard</text>
   <text x="465" y="324" class="small">Standard static public IP; branch-to-branch traffic enabled</text>
-  <text x="465" y="340" class="tiny mono">NTPUS-EUS2-RS-PRD-001</text>
+  <text x="465" y="340" class="tiny mono">NTPUS-EUS2-RS-PRD-001 | spoke summary 10.36.0.0/16</text>
 
   <rect x="448" y="355" width="397" height="84" rx="7" fill="#fff8fc" stroke="#d9c2e5"/>
   <circle cx="470" cy="377" r="8" fill="#8d3bb5"/>
@@ -89,7 +89,7 @@
 
   <rect x="448" y="447" width="397" height="70" rx="7" class="service"/>
   <text x="465" y="472" class="serviceTitle">VpnGw2AZ active-active VPN gateway</text>
-  <text x="465" y="494" class="small">10.36.0.128/27; BGP ASN 65015; IPsec to Onprem</text>
+  <text x="465" y="494" class="small">10.36.0.128/27; ASN 65515; backbone to A and B</text>
   <text x="465" y="511" class="tiny">Public IPs: NTPUS-EUS2-VPN-PIP-001 / -002</text>
 
   <rect x="448" y="525" width="397" height="62" rx="7" class="service"/>
@@ -97,7 +97,7 @@
   <text x="487" y="550" class="serviceTitle">Azure Bastion Basic</text>
   <text x="465" y="572" class="small">Standard static public IP; browser-based private RDP</text>
 
-  <text x="70" y="627" class="sectionTitle">3 SPOKE VNets | NETWORK SEGMENTATION ONLY</text>
+  <text x="70" y="627" class="sectionTitle">3 SPOKE VNets | OPTIONAL PRIVATE WINDOWS SERVER PROBES</text>
   <rect x="65" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="79" y="664" class="serviceTitle">Spoke 1 | 10.36.20.0/24</text>
   <text x="79" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-1</text>
@@ -105,7 +105,7 @@
   <text x="79" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="79" y="741" class="small">East-west route via local firewall</text>
   <text x="79" y="760" class="small">Hub peering with forwarding</text>
-  <text x="79" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
+  <text x="79" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
 
   <rect x="328" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="342" y="664" class="serviceTitle">Spoke 2 | 10.36.21.0/24</text>
@@ -114,7 +114,7 @@
   <text x="342" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="342" y="741" class="small">East-west route via local firewall</text>
   <text x="342" y="760" class="small">Hub peering with forwarding</text>
-  <text x="342" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
+  <text x="342" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
 
   <rect x="591" y="640" width="254" height="230" rx="8" class="spoke"/>
   <text x="605" y="664" class="serviceTitle">Spoke 3 | 10.36.22.0/24</text>
@@ -123,9 +123,9 @@
   <text x="605" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="605" y="741" class="small">East-west route via local firewall</text>
   <text x="605" y="760" class="small">Hub peering with forwarding</text>
-  <text x="605" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
+  <text x="605" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
   <rect x="65" y="883" width="800" height="43" rx="7" fill="#e5f2fb" stroke="#b9d7e9"/>
-  <text x="465" y="910" text-anchor="middle" class="small" font-weight="700">Bidirectional hub-spoke peering | no gateway transit | forwarded traffic enabled</text>
+  <text x="465" y="910" text-anchor="middle" class="small" font-weight="700">Hub allows gateway transit | Spokes use own hub gateway | Forwarding enabled</text>
 
   <rect x="915" y="150" width="840" height="795" rx="14" class="region"/>
   <path d="M929 150 H1741 Q1755 150 1755 164 V220 H915 V164 Q915 150 929 150 Z" fill="#286f91"/>
@@ -154,7 +154,7 @@
   <circle cx="1340" cy="299" r="8" fill="#0877c9"/>
   <text x="1357" y="302" class="serviceTitle">Azure Route Server | Standard</text>
   <text x="1335" y="324" class="small">Standard static public IP; branch-to-branch traffic enabled</text>
-  <text x="1335" y="340" class="tiny mono">NTPUS-CUS-RS-PRD-001</text>
+  <text x="1335" y="340" class="tiny mono">NTPUS-CUS-RS-PRD-001 | spoke summary 10.37.0.0/16</text>
 
   <rect x="1318" y="355" width="397" height="84" rx="7" fill="#fff8fc" stroke="#d9c2e5"/>
   <circle cx="1340" cy="377" r="8" fill="#8d3bb5"/>
@@ -165,7 +165,7 @@
 
   <rect x="1318" y="447" width="397" height="70" rx="7" class="service"/>
   <text x="1335" y="472" class="serviceTitle">VpnGw2AZ active-active VPN gateway</text>
-  <text x="1335" y="494" class="small">10.37.0.128/27; BGP ASN 65516; IPsec to Onprem</text>
+  <text x="1335" y="494" class="small">10.37.0.128/27; ASN 65515; backbone to A and B</text>
   <text x="1335" y="511" class="tiny">Public IPs: NTPUS-CUS-VPN-PIP-001 / -002</text>
 
   <rect x="1318" y="525" width="397" height="62" rx="7" class="service"/>
@@ -173,7 +173,7 @@
   <text x="1357" y="550" class="serviceTitle">Azure Bastion Basic</text>
   <text x="1335" y="572" class="small">Standard static public IP; browser-based private RDP</text>
 
-  <text x="940" y="627" class="sectionTitle">3 SPOKE VNets | NETWORK SEGMENTATION ONLY</text>
+  <text x="940" y="627" class="sectionTitle">3 SPOKE VNets | OPTIONAL PRIVATE WINDOWS SERVER PROBES</text>
   <rect x="935" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="949" y="664" class="serviceTitle">Spoke 1 | 10.37.20.0/24</text>
   <text x="949" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-1</text>
@@ -181,7 +181,7 @@
   <text x="949" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="949" y="741" class="small">East-west route via local firewall</text>
   <text x="949" y="760" class="small">Hub peering with forwarding</text>
-  <text x="949" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
+  <text x="949" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
 
   <rect x="1198" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="1212" y="664" class="serviceTitle">Spoke 2 | 10.37.21.0/24</text>
@@ -190,7 +190,7 @@
   <text x="1212" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="1212" y="741" class="small">East-west route via local firewall</text>
   <text x="1212" y="760" class="small">Hub peering with forwarding</text>
-  <text x="1212" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
+  <text x="1212" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
 
   <rect x="1461" y="640" width="254" height="230" rx="8" class="spoke"/>
   <text x="1475" y="664" class="serviceTitle">Spoke 3 | 10.37.22.0/24</text>
@@ -199,9 +199,9 @@
   <text x="1475" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="1475" y="741" class="small">East-west route via local firewall</text>
   <text x="1475" y="760" class="small">Hub peering with forwarding</text>
-  <text x="1475" y="785" class="tiny" fill="#008272">No VM or NIC deployed</text>
+  <text x="1475" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
   <rect x="935" y="883" width="800" height="43" rx="7" fill="#e8f3f8" stroke="#c3dce8"/>
-  <text x="1335" y="910" text-anchor="middle" class="small" font-weight="700">Bidirectional hub-spoke peering | no gateway transit | forwarded traffic enabled</text>
+  <text x="1335" y="910" text-anchor="middle" class="small" font-weight="700">Hub allows gateway transit | Spokes use own hub gateway | Forwarding enabled</text>
 
   <!-- East-west inspection -->
   <rect x="45" y="970" width="820" height="242" rx="12" class="card"/>
@@ -224,19 +224,19 @@
   <line x1="221" y1="1090" x2="251" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
   <line x1="409" y1="1090" x2="439" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
   <line x1="597" y1="1090" x2="627" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
-  <text x="70" y="1147" class="small">Return traffic traverses the firewalls in reverse; spoke and firewall subnet UDRs steer the path.</text>
+  <text x="70" y="1147" class="small">Remote /16, hub /22 and spoke /24 UDRs preserve inspection; hybrid VPN traffic is not firewall-forced.</text>
   <text x="70" y="1176" class="tiny" fill="#71308e">Policy is broad: all protocols and ports are allowed between 10.36.0.0/16 and 10.37.0.0/16.</text>
 
   <!-- External connectivity status -->
   <rect x="885" y="970" width="870" height="242" rx="12" class="card"/>
   <rect x="885" y="970" width="870" height="44" rx="12" fill="#fff2d8"/>
   <path d="M885 1002 V1014 H1755 V1002" fill="#fff2d8"/>
-  <text x="907" y="999" class="sectionTitle" fill="#8b5a08">VPN CONNECTIVITY | RECIPROCAL CONNECTIONS</text>
-  <text x="910" y="1057" class="serviceTitle">IPsec/IKEv2 and BGP: Onprem to both regional hubs</text>
-  <text x="910" y="1085" class="small">OnPremLocalGateway-001 represents Onprem-VNG-001, ASN 65521.</text>
-  <text x="910" y="1113" class="small">Gateway transit and remote gateways are disabled on all hub-spoke peerings.</text>
-  <text x="910" y="1141" class="small">Four reciprocal Onprem connections cover both public endpoints per region, with matching keys.</text>
-  <text x="910" y="1174" class="tiny">VPN connects the hubs; gateway transit to the subnet-only spokes remains disabled.</text>
+  <text x="907" y="999" class="sectionTitle" fill="#8b5a08">TWO MANAGED CIRCUIT SURROGATES | FOUR CUSTOMER TUNNELS</text>
+  <text x="910" y="1057" class="serviceTitle">Circuit A | East US 2 | 10.38.0.0/22 | ASN 65011</text>
+  <text x="910" y="1085" class="small">Circuit B | Central US | 10.39.0.0/22 | ASN 65012</text>
+  <text x="910" y="1113" class="small">Each: active-active VpnGw1AZ, two endpoints, connected to BOTH workload regions.</text>
+  <text x="910" y="1141" class="small">Four customer tunnels; four backbone VNet-to-VNet links with eight connection resources.</text>
+  <text x="910" y="1174" class="tiny">Route Server maps apply inbound to six spoke policy connections, never to VPN VNet-to-VNet links.</text>
 
   <!-- Routing notes and caveats -->
   <rect x="45" y="1230" width="1710" height="174" rx="12" fill="#eaf0f5" stroke="#cbd8e2"/>
@@ -246,16 +246,16 @@
   <text x="70" y="1294" class="small" font-weight="700">Route Server</text>
   <text x="70" y="1317" class="small">Azure Firewall has no native BGP peering with</text>
   <text x="70" y="1336" class="small">Route Server. Firewall steering is via UDRs.</text>
-  <text x="70" y="1367" class="tiny">No Route Server BGP peer resources are configured.</text>
+  <text x="70" y="1367" class="tiny">Automatic gateway integration; inbound spoke summaries require live proof.</text>
 
   <text x="640" y="1294" class="small" font-weight="700">Hub-to-hub</text>
   <text x="640" y="1317" class="small">Global VNet peering is bidirectional with</text>
   <text x="640" y="1336" class="small">forwarded traffic enabled. Hub-spoke peerings</text>
-  <text x="640" y="1355" class="small">do not use gateway transit or remote gateways.</text>
+  <text x="640" y="1355" class="small">enable gateway transit toward their own hub only.</text>
 
   <text x="1200" y="1294" class="small" font-weight="700">Prerequisites &amp; security</text>
   <text x="1200" y="1317" class="small">Local gateway BGP settings do not establish a session.</text>
-  <text x="1200" y="1336" class="small">Spoke VNets contain subnets only; workload VMs are not deployed.</text>
+  <text x="1200" y="1336" class="small">Private Windows VMs are opt-in; protect administrator passwords.</text>
   <text x="1200" y="1355" class="small">Protect Terraform state. All Azure resource charges apply.</text>
   <text x="70" y="1391" class="tiny muted">Illustrates resources and routing declared by this repository; review effective routes and a fresh Terraform plan before applying changes.</text>
   <rect x="45" y="1425" width="1710" height="245" rx="12" class="card"/>
@@ -265,8 +265,8 @@
 
   <rect x="70" y="1510" width="360" height="84" rx="8" class="spoke"/>
   <text x="90" y="1536" class="serviceTitle">Additional spoke | 10.100.20.0/24</text>
-  <text x="90" y="1558" class="small">WorkloadSubnet /24; no workload VMs</text>
-  <text x="90" y="1580" class="small">Bidirectional hub peering; no gateway transit</text>
+  <text x="90" y="1558" class="small">WorkloadSubnet /24; optional Windows probe</text>
+  <text x="90" y="1580" class="small">Bidirectional peering; own-hub gateway transit</text>
 
   <rect x="530" y="1510" width="570" height="84" rx="8" class="hub"/>
   <text x="550" y="1536" class="serviceTitle">Additional hub | 10.100.0.0/22</text>
@@ -274,10 +274,10 @@
   <text x="550" y="1580" class="small">GatewaySubnet 10.100.0.128/27 | BGP ASN 65521</text>
 
   <rect x="1210" y="1510" width="515" height="84" rx="8" fill="#fff9ee" stroke="#e8d4a9"/>
-  <text x="1230" y="1536" class="serviceTitle">VPN links to both original regional hubs</text>
-  <text x="1230" y="1558" class="small">Two regional and four reciprocal connections</text>
-  <text x="1230" y="1580" class="small">Spoke gateway transit remains disabled</text>
+  <text x="1230" y="1536" class="serviceTitle">VPN links to transit circuits A and B</text>
+  <text x="1230" y="1558" class="small">Each reaches BOTH existing workload regions</text>
+  <text x="1230" y="1580" class="small">Old direct regional connections are replaced</text>
   <line x1="430" y1="1552" x2="520" y2="1552" class="lineBlue" marker-end="url(#arrowBlue)"/>
   <text x="70" y="1622" class="small">OnPremLocalGateway-001 represents the actual Onprem endpoint: hub 10.100.0.0/22, ASN 65521, public IP and BGP peer derived from the gateway.</text>
-  <text x="70" y="1647" class="tiny">Onprem-VPN-PIP-001 is attached to Onprem-VNG-001. No Firewall, Route Server, Bastion or workload VMs are deployed in the Onprem resource group.</text>
+  <text x="70" y="1647" class="tiny">Onprem remains active-standby in East US 2: a shared failure dependency, not full ExpressRoute physical diversity. No NVAs are deployed.</text>
 </svg>

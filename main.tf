@@ -56,6 +56,16 @@ locals {
       if candidate != region_key
     ][0]
   }
+
+  remote_destination_prefixes = {
+    for region_key, remote_key in local.remote_regions : region_key => merge(
+      {
+        summary = var.regions[remote_key].region_address_space
+        hub     = var.regions[remote_key].hub.address_space
+      },
+      { for spoke_key, spoke in var.regions[remote_key].spokes : "spoke-${spoke_key}" => spoke.address_space }
+    )
+  }
 }
 
 resource "azurerm_resource_group" "network" {
@@ -165,7 +175,7 @@ resource "azurerm_virtual_network_peering" "hub_to_spoke" {
   remote_virtual_network_id    = azurerm_virtual_network.spoke[each.key].id
   allow_virtual_network_access = true
   allow_forwarded_traffic      = true
-  allow_gateway_transit        = false
+  allow_gateway_transit        = true
   use_remote_gateways          = false
 }
 
@@ -179,7 +189,12 @@ resource "azurerm_virtual_network_peering" "spoke_to_hub" {
   allow_virtual_network_access = true
   allow_forwarded_traffic      = true
   allow_gateway_transit        = false
-  use_remote_gateways          = false
+  use_remote_gateways          = true
+
+  depends_on = [
+    azurerm_virtual_network_gateway.regional_vpn,
+    azurerm_virtual_network_peering.hub_to_spoke
+  ]
 }
 
 resource "azurerm_virtual_network_peering" "hub_to_hub" {
@@ -244,6 +259,8 @@ resource "azurerm_route_server" "regional" {
   public_ip_address_id             = azurerm_public_ip.route_server[each.key].id
   branch_to_branch_traffic_enabled = true
   tags                             = var.tags
+
+  depends_on = [azurerm_virtual_network_gateway.regional_vpn]
 }
 
 resource "azurerm_public_ip" "firewall" {
@@ -337,16 +354,21 @@ resource "azurerm_public_ip" "firewall_management" {
 resource "azurerm_route_table" "spoke_east_west" {
   for_each = local.spoke_networks
 
-  name                = "${each.value.name}-east-west-rt"
-  location            = var.regions[each.value.region_key].location
-  resource_group_name = azurerm_resource_group.network.name
-  tags                = var.tags
+  name                          = "${each.value.name}-east-west-rt"
+  location                      = var.regions[each.value.region_key].location
+  resource_group_name           = azurerm_resource_group.network.name
+  tags                          = var.tags
+  bgp_route_propagation_enabled = true
 
-  route {
-    name                   = "to-remote-region-firewall"
-    address_prefix         = var.regions[local.remote_regions[each.value.region_key]].region_address_space
-    next_hop_type          = "VirtualAppliance"
-    next_hop_in_ip_address = azurerm_firewall.regional[each.value.region_key].ip_configuration[0].private_ip_address
+  dynamic "route" {
+    for_each = local.remote_destination_prefixes[each.value.region_key]
+
+    content {
+      name                   = "to-remote-${route.key}"
+      address_prefix         = route.value
+      next_hop_type          = "VirtualAppliance"
+      next_hop_in_ip_address = azurerm_firewall.regional[each.value.region_key].ip_configuration[0].private_ip_address
+    }
   }
 }
 
@@ -360,16 +382,21 @@ resource "azurerm_subnet_route_table_association" "spoke_east_west" {
 resource "azurerm_route_table" "firewall_east_west" {
   for_each = var.regions
 
-  name                = "${each.value.firewall_name}-east-west-rt"
-  location            = each.value.location
-  resource_group_name = azurerm_resource_group.network.name
-  tags                = var.tags
+  name                          = "${each.value.firewall_name}-east-west-rt"
+  location                      = each.value.location
+  resource_group_name           = azurerm_resource_group.network.name
+  tags                          = var.tags
+  bgp_route_propagation_enabled = true
 
-  route {
-    name                   = "to-remote-region-firewall"
-    address_prefix         = var.regions[local.remote_regions[each.key]].region_address_space
-    next_hop_type          = "VirtualAppliance"
-    next_hop_in_ip_address = azurerm_firewall.regional[local.remote_regions[each.key]].ip_configuration[0].private_ip_address
+  dynamic "route" {
+    for_each = local.remote_destination_prefixes[each.key]
+
+    content {
+      name                   = "to-remote-${route.key}"
+      address_prefix         = route.value
+      next_hop_type          = "VirtualAppliance"
+      next_hop_in_ip_address = azurerm_firewall.regional[local.remote_regions[each.key]].ip_configuration[0].private_ip_address
+    }
   }
 }
 

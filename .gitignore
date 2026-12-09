@@ -5,3 +5,5 @@
 terraform.tfvars
 crash.log
 crash.*.log
+lab-validation.json
+validation-evidence/
