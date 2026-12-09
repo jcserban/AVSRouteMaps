@@ -16,13 +16,15 @@ additional_network = {
   gateway_subnet_prefix = "10.100.0.128/27"
   spoke_name            = "Onprem-VN-Spoke-1"
   spoke_address_space   = "10.100.20.0/24"
-  local_network_gateway = {
-    name             = "OnPremLocalGateway-001"
-    address_prefixes = ["10.150.0.0/16", "10.160.0.0/16"]
+  vpn_gateway = {
+    name = "Onprem-VNG-001"
+    sku  = "VpnGw1AZ"
     bgp_settings = {
-      asn                 = 65515
-      bgp_peering_address = "172.147.229.48"
+      asn = 65521
     }
+  }
+  local_network_gateway = {
+    name = "OnPremLocalGateway-001"
   }
 }
 
@@ -48,6 +50,9 @@ regions = {
       name            = "NTPUS-EUS2-VPN-GW-001"
       sku             = "VpnGw2AZ"
       public_ip_names = ["NTPUS-EUS2-VPN-PIP-001", "NTPUS-EUS2-VPN-PIP-002"]
+      bgp_settings = {
+        asn = 65015
+      }
     }
 
     hub = {
@@ -93,6 +98,9 @@ regions = {
       name            = "NTPUS-CUS-VPN-GW-001"
       sku             = "VpnGw2AZ"
       public_ip_names = ["NTPUS-CUS-VPN-PIP-001", "NTPUS-CUS-VPN-PIP-002"]
+      bgp_settings = {
+        asn = 65516
+      }
     }
 
     hub = {

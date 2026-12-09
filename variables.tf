@@ -34,6 +34,9 @@ variable "regions" {
       name            = string
       sku             = string
       public_ip_names = tuple([string, string])
+      bgp_settings = optional(object({
+        asn = number
+      }))
     }))
     hub = object({
       name          = string
@@ -86,7 +89,7 @@ variable "bastion_sku" {
 }
 
 variable "additional_network" {
-  description = "Additional isolated hub and single-spoke network with a reserved gateway subnet, standalone public IP, and local network gateway."
+  description = "Simulated on-premises hub and spoke with a BGP VPN gateway, its public IP, and a local network gateway representing that endpoint."
   type = object({
     resource_group_name   = string
     location              = string
@@ -96,13 +99,15 @@ variable "additional_network" {
     gateway_subnet_prefix = string
     spoke_name            = string
     spoke_address_space   = string
-    local_network_gateway = object({
-      name             = string
-      address_prefixes = list(string)
+    vpn_gateway = object({
+      name = string
+      sku  = string
       bgp_settings = object({
-        asn                 = number
-        bgp_peering_address = string
+        asn = number
       })
+    })
+    local_network_gateway = object({
+      name = string
     })
   })
 
@@ -115,16 +120,6 @@ variable "additional_network" {
       ] : can(cidrnetmask(prefix))
     ])
     error_message = "Additional network address spaces and the gateway subnet must be valid IPv4 CIDR prefixes."
-  }
-
-  validation {
-    condition = (
-      length(var.additional_network.local_network_gateway.address_prefixes) > 0 &&
-      alltrue([
-        for prefix in var.additional_network.local_network_gateway.address_prefixes : can(cidrnetmask(prefix))
-      ])
-    )
-    error_message = "The local network gateway requires at least one valid IPv4 CIDR address prefix."
   }
 
 }

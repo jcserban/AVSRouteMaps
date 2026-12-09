@@ -37,7 +37,7 @@ run "networks_without_gateway_transit" {
   }
 }
 
-run "additional_standalone_public_ip" {
+run "additional_vpn_public_ip" {
   command = plan
 
   assert {
@@ -62,22 +62,53 @@ run "additional_local_network_gateway" {
     target          = azurerm_public_ip.additional_network
     override_during = plan
     values = {
+      id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/publicIPAddresses/Onprem-VPN-PIP-001"
       ip_address = "203.0.113.10"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_subnet.additional_gateway
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-HUB-001/subnets/GatewaySubnet"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_virtual_network_gateway.additional_network
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworkGateways/Onprem-VNG-001"
+      bgp_settings = {
+        peering_addresses = {
+          default_addresses   = ["10.100.0.132"]
+          tunnel_ip_addresses = ["203.0.113.10"]
+        }
+      }
     }
   }
 
   assert {
     condition = (
+      azurerm_virtual_network_gateway.additional_network.name == "Onprem-VNG-001" &&
+      azurerm_virtual_network_gateway.additional_network.sku == "VpnGw1AZ" &&
+      azurerm_virtual_network_gateway.additional_network.type == "Vpn" &&
+      azurerm_virtual_network_gateway.additional_network.vpn_type == "RouteBased" &&
+      !azurerm_virtual_network_gateway.additional_network.active_active &&
+      azurerm_virtual_network_gateway.additional_network.bgp_enabled &&
+      azurerm_virtual_network_gateway.additional_network.ip_configuration[0].public_ip_address_id == azurerm_public_ip.additional_network.id &&
+      azurerm_virtual_network_gateway.additional_network.ip_configuration[0].subnet_id == azurerm_subnet.additional_gateway.id &&
       azurerm_local_network_gateway.additional_network.name == "OnPremLocalGateway-001" &&
       azurerm_local_network_gateway.additional_network.resource_group_name == azurerm_resource_group.additional_network.name &&
       azurerm_local_network_gateway.additional_network.location == "eastus2" &&
       azurerm_local_network_gateway.additional_network.gateway_address == azurerm_public_ip.additional_network.ip_address &&
-      toset(azurerm_local_network_gateway.additional_network.address_space) == toset(["10.150.0.0/16", "10.160.0.0/16"]) &&
-      azurerm_local_network_gateway.additional_network.bgp_settings[0].asn == 65515 &&
-      azurerm_local_network_gateway.additional_network.bgp_settings[0].bgp_peering_address == "172.147.229.48" &&
+      toset(azurerm_local_network_gateway.additional_network.address_space) == toset(["10.100.0.0/22"]) &&
+      azurerm_local_network_gateway.additional_network.bgp_settings[0].asn == 65521 &&
+      azurerm_local_network_gateway.additional_network.bgp_settings[0].bgp_peering_address == "10.100.0.132" &&
       azurerm_local_network_gateway.additional_network.tags == var.tags
     )
-    error_message = "OnPremLocalGateway-001 must retain its endpoint and prefixes in eastus2 with BGP ASN 65515 and peering address 172.147.229.48."
+    error_message = "The Onprem active-standby BGP gateway must use its existing public IP and GatewaySubnet; OnPremLocalGateway-001 must derive the actual Onprem endpoint, ASN 65521, BGP peer and hub prefix."
   }
 }
 
@@ -145,7 +176,8 @@ run "regional_active_active_vpn_gateways" {
         gateway.type == "Vpn" &&
         gateway.vpn_type == "RouteBased" &&
         gateway.active_active &&
-        !gateway.bgp_enabled &&
+        gateway.bgp_enabled &&
+        gateway.bgp_settings[0].asn == (region_key == "eastus2" ? 65015 : 65516) &&
         gateway.resource_group_name == azurerm_resource_group.network.name &&
         length(gateway.ip_configuration) == 2 &&
         alltrue([
@@ -157,7 +189,7 @@ run "regional_active_active_vpn_gateways" {
         ]) == toset([for index in range(2) : azurerm_public_ip.vpn["${region_key}.${index}"].id])
       ])
     )
-    error_message = "Both existing regional hubs must receive active-active VpnGw2AZ gateways using their own GatewaySubnets and both regional public IPs, without enabling BGP."
+    error_message = "Both regional hubs must retain their active-active VpnGw2AZ gateways, subnets and public IPs, with BGP enabled using East US 2 ASN 65015 and Central US ASN 65516."
   }
 
   assert {
@@ -177,6 +209,152 @@ run "regional_active_active_vpn_gateways" {
     )
     error_message = "Each regional VPN gateway must have its two requested Standard static, zone-redundant public IPs in the correct region."
   }
+}
+
+run "regional_onprem_vpn_connections" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_virtual_network_gateway.regional_vpn["eastus2"]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NTPUS-Network-PRD-RG-001/providers/Microsoft.Network/virtualNetworkGateways/NTPUS-EUS2-VPN-GW-001"
+      bgp_settings = {
+        peering_addresses = {
+          default_addresses = ["10.36.0.132"]
+        }
+      }
+    }
+  }
+
+  override_resource {
+    target          = azurerm_virtual_network_gateway.regional_vpn["centralus"]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NTPUS-Network-PRD-RG-001/providers/Microsoft.Network/virtualNetworkGateways/NTPUS-CUS-VPN-GW-001"
+      bgp_settings = {
+        peering_addresses = {
+          default_addresses = ["10.37.0.132"]
+        }
+      }
+    }
+  }
+
+  override_resource {
+    target          = azurerm_local_network_gateway.additional_network
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/localNetworkGateways/OnPremLocalGateway-001"
+    }
+  }
+
+  assert {
+    condition = (
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.name == "OnPremLocalGateway-001-to-NTPUS-EUS2-VPN-GW-001" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.resource_group_name == azurerm_resource_group.network.name &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.location == "eastus2" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.type == "IPsec" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.connection_protocol == "IKEv2" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.virtual_network_gateway_id == azurerm_virtual_network_gateway.regional_vpn["eastus2"].id &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.local_network_gateway_id == azurerm_local_network_gateway.additional_network.id &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.bgp_enabled &&
+      !azurerm_virtual_network_gateway_connection.onprem_to_eastus2.use_policy_based_traffic_selectors &&
+      azurerm_virtual_network_gateway_connection.onprem_to_eastus2.tags == var.tags
+    )
+    error_message = "The BGP-enabled IPsec/IKEv2 connection must join OnPremLocalGateway-001 to the East US 2 VPN gateway in the Azure gateway's resource group without policy-based traffic selectors."
+  }
+
+  assert {
+    condition = (
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.name == "OnPremLocalGateway-001-to-NTPUS-CUS-VPN-GW-001" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.resource_group_name == azurerm_resource_group.network.name &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.location == "centralus" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.type == "IPsec" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.connection_protocol == "IKEv2" &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.virtual_network_gateway_id == azurerm_virtual_network_gateway.regional_vpn["centralus"].id &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.local_network_gateway_id == azurerm_local_network_gateway.additional_network.id &&
+      azurerm_virtual_network_gateway_connection.onprem_to_centralus.bgp_enabled &&
+      !azurerm_virtual_network_gateway_connection.onprem_to_centralus.use_policy_based_traffic_selectors
+    )
+    error_message = "The Central US BGP-enabled IPsec/IKEv2 connection must use the shared Onprem local network gateway in the Central US location."
+  }
+}
+
+run "reciprocal_connections_use_matching_keys" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_virtual_network_gateway.additional_network
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworkGateways/Onprem-VNG-001"
+      bgp_settings = {
+        peering_addresses = {
+          default_addresses = ["10.100.0.132"]
+        }
+      }
+    }
+  }
+
+  override_resource {
+    target          = azurerm_virtual_network_gateway_connection.onprem_to_eastus2
+    override_during = plan
+    values = {
+      shared_key = "test-only-east-key"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_virtual_network_gateway_connection.onprem_to_centralus
+    override_during = plan
+    values = {
+      shared_key = "test-only-central-key"
+    }
+  }
+
+  assert {
+    condition = (
+      length(azurerm_local_network_gateway.regional_vpn) == 4 &&
+      length(azurerm_virtual_network_gateway_connection.additional_to_regional) == 4 &&
+      alltrue([
+        for key, connection in azurerm_virtual_network_gateway_connection.additional_to_regional :
+        connection.virtual_network_gateway_id == azurerm_virtual_network_gateway.additional_network.id &&
+        connection.type == "IPsec" &&
+        connection.connection_protocol == "IKEv2" &&
+        connection.bgp_enabled &&
+        !connection.use_policy_based_traffic_selectors &&
+        connection.shared_key == (
+          local.vpn_public_ips[key].region_key == "eastus2" ? "test-only-east-key" : "test-only-central-key"
+        )
+      ])
+    )
+    error_message = "Onprem must have a reciprocal BGP-enabled IKEv2 connection for each regional public IP, using the matching regional connection's key."
+  }
+}
+
+run "reject_reserved_remote_asn" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65517 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+    }
+  }
+
+  expect_failures = [azurerm_local_network_gateway.additional_network]
 }
 
 run "reject_shared_resource_group" {

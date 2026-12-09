@@ -1,6 +1,6 @@
 # Azure Network Architecture
 
-This diagram depicts the Terraform topology and traffic paths in this repository. The two regional hubs have VPN gateways; the additional hub has no gateway. No VPN connections or external datacenter connections are deployed.
+This diagram depicts the Terraform topology and traffic paths in this repository. Both regional hubs have active-active BGP VPN gateways. A simulated Onprem hub has an active-standby gateway with reciprocal IPsec/IKEv2 connections to both regions, covering both regional public endpoints.
 
 <!-- mermaid-checked: no \n, no em-dash/en-dash, no {} in labels, subgraphs are id["label"], arrows are -->|"label"|, all subgraphs closed by end, ids unique -->
 ```mermaid
@@ -11,7 +11,7 @@ flowchart LR
                 EastSubnets["Hub subnets<br/>RouteServerSubnet 10.36.0.0/26<br/>AzureFirewallSubnet 10.36.0.64/26<br/>GatewaySubnet 10.36.0.128/27<br/>AzureFirewallManagementSubnet 10.36.0.192/26"]
                 EastRS["Azure Route Server<br/>Standard<br/>branch-to-branch enabled"]
                 EastFW["Azure Firewall Basic<br/>regional east-west policy"]
-                EastVPN["NTPUS-EUS2-VPN-GW-001<br/>VpnGw2AZ active-active<br/>BGP disabled"]
+                EastVPN["NTPUS-EUS2-VPN-GW-001<br/>VpnGw2AZ active-active<br/>BGP ASN 65015"]
                 EastVPNIPs["Standard zone-redundant public IPs<br/>NTPUS-EUS2-VPN-PIP-001<br/>NTPUS-EUS2-VPN-PIP-002"]
                 EastSubnets -->|"GatewaySubnet"| EastVPN
                 EastVPN --> EastVPNIPs
@@ -34,7 +34,7 @@ flowchart LR
                 CentralSubnets["Hub subnets<br/>RouteServerSubnet 10.37.0.0/26<br/>GatewaySubnet 10.37.0.128/27<br/>AzureFirewallSubnet 10.37.1.64/26<br/>AzureFirewallManagementSubnet 10.37.1.128/26"]
                 CentralRS["Azure Route Server<br/>Standard<br/>branch-to-branch enabled"]
                 CentralFW["Azure Firewall Basic<br/>regional east-west policy"]
-                CentralVPN["NTPUS-CUS-VPN-GW-001<br/>VpnGw2AZ active-active<br/>BGP disabled"]
+                CentralVPN["NTPUS-CUS-VPN-GW-001<br/>VpnGw2AZ active-active<br/>BGP ASN 65516"]
                 CentralVPNIPs["Standard zone-redundant public IPs<br/>NTPUS-CUS-VPN-PIP-001<br/>NTPUS-CUS-VPN-PIP-002"]
                 CentralSubnets -->|"GatewaySubnet"| CentralVPN
                 CentralVPN --> CentralVPNIPs
@@ -52,11 +52,15 @@ flowchart LR
             CentralSpoke3 -->|"UDR for 10.36.0.0/16 to local firewall"| CentralFW
         end
         subgraph AdditionalRG["Separate resource group - East US 2"]
-            AdditionalPIP["Standalone public IP<br/>Onprem-VPN-PIP-001<br/>Standard static IPv4, zones 1/2/3"]
-            AdditionalLNG["Local network gateway<br/>OnPremLocalGateway-001<br/>10.150.0.0/16, 10.160.0.0/16<br/>BGP ASN 65515, peer 172.147.229.48"]
-            AdditionalLNG -->|"references endpoint address; no VPN connection"| AdditionalPIP
-            subgraph AdditionalHub["Additional hub - 10.100.0.0/22"]
-                AdditionalSubnet["Reserved GatewaySubnet<br/>10.100.0.128/27<br/>no gateway deployed"]
+            AdditionalPIP["VPN public IP<br/>Onprem-VPN-PIP-001<br/>Standard static IPv4, zones 1/2/3"]
+            AdditionalLNG["Local network gateway<br/>OnPremLocalGateway-001<br/>Onprem hub 10.100.0.0/22<br/>ASN 65521, Azure-assigned BGP peer"]
+            EastLNGs["Two East US 2 local network gateways<br/>One per regional public endpoint<br/>ASN 65015, matching BGP peers"]
+            CentralLNGs["Two Central US local network gateways<br/>One per regional public endpoint<br/>ASN 65516, matching BGP peers"]
+            subgraph AdditionalHub["Simulated Onprem hub - 10.100.0.0/22"]
+                AdditionalSubnet["GatewaySubnet<br/>10.100.0.128/27"]
+                AdditionalVPN["Onprem-VNG-001<br/>VpnGw1AZ active-standby<br/>BGP ASN 65521"]
+                AdditionalSubnet --> AdditionalVPN
+                AdditionalVPN --> AdditionalPIP
             end
             AdditionalSpoke["Additional spoke - 10.100.20.0/24<br/>WorkloadSubnet /24"]
             AdditionalHub -->|"bidirectional peering; forwarding; no gateway transit"| AdditionalSpoke
@@ -66,6 +70,13 @@ flowchart LR
     EastHub -->|"bidirectional global VNet peering; forwarded traffic"| CentralHub
     EastFW -->|"firewall subnet UDR to remote firewall"| CentralFW
     CentralFW -->|"firewall subnet UDR to remote firewall"| EastFW
+    EastVPN -->|"IPsec/IKEv2 connection; BGP enabled"| AdditionalLNG
+    CentralVPN -->|"IPsec/IKEv2 connection; BGP enabled"| AdditionalLNG
+    AdditionalLNG -->|"represents actual Onprem VPN endpoint"| AdditionalVPN
+    AdditionalVPN -->|"two reciprocal IPsec/IKEv2 connections"| EastLNGs
+    AdditionalVPN -->|"two reciprocal IPsec/IKEv2 connections"| CentralLNGs
+    EastLNGs -->|"regional public endpoints"| EastVPN
+    CentralLNGs -->|"regional public endpoints"| CentralVPN
 ```
 
 ## Configuration notes
@@ -73,6 +84,8 @@ flowchart LR
 - Each of the original six spokes has a route table sending the other region's `/16` to its local Azure Firewall. Each original firewall subnet has a route sending the remote region's `/16` to the other region's firewall. This creates a two-firewall east-west path with a symmetric return path.
 - Both regional firewall policies allow all IP protocols and ports between `10.36.0.0/16` and `10.37.0.0/16`. This is intentionally broad; narrow the policy before production use if workloads require least-privilege access.
 - Azure Route Server has `branch_to_branch_traffic_enabled` set, but there are no BGP peers configured for route exchange. There is no direct Azure Firewall BGP peering; firewall forwarding is controlled by user-defined routes.
-- The East US 2 and Central US hubs each host an active-active `VpnGw2AZ` VPN gateway with BGP disabled and two Standard static, zone-redundant public IPs. The additional hub's GatewaySubnet remains reserved with no VPN gateway. Its resource group contains the unattached Standard static public IP `Onprem-VPN-PIP-001` and local network gateway `OnPremLocalGateway-001`, which references that IP's address and represents `10.150.0.0/16` and `10.160.0.0/16`. The local network gateway is not attached to the VNet. Its BGP settings specify ASN `65515` and peer `172.147.229.48`; verify that the peer is the actual BGP address of the device represented by the public endpoint. No VPN connections or on-premises route propagation are configured; the standalone IP does not provide a functioning VPN endpoint or BGP session.
-- The additional hub and single spoke are in a separate resource group but the same Terraform state. They remain peered with one another, without gateway transit, and are isolated from the two original regional hubs.
+- The East US 2 and Central US hubs retain active-active `VpnGw2AZ` VPN gateways with two Standard static, zone-redundant public IPs. BGP ASNs are `65015` and `65516`; East US 2 no longer uses reserved remote ASN `65515`.
+- `Onprem-VNG-001` is a route-based, active-standby `VpnGw1AZ` gateway with ASN `65521`. It reuses `Onprem-VPN-PIP-001` and the existing GatewaySubnet. `OnPremLocalGateway-001` derives its endpoint, BGP peer and hub prefix from these resources, rather than representing Central US itself.
+- Two regional IPsec/IKEv2 connections share the Onprem local network gateway. Four reciprocal connections on Onprem cover both public endpoints of both active-active regional gateways. Each uses its matching regional connection's shared key; no key is exposed in outputs.
+- The Onprem hub and spoke remain in the same Terraform state and separate resource group. Hub-spoke peerings keep gateway transit and remote gateways disabled, so VPN establishment alone does not provide VPN transit to the spokes. Existing regional east-west UDRs and firewall policies are unchanged.
 - All seven spokes contain workload subnets only; Terraform does not provision workload VMs, NICs, or NSGs. Bastion resources remain part of the original hub design but are omitted from this diagram to keep focus on routing and connectivity.

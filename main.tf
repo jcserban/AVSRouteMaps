@@ -1,4 +1,6 @@
 locals {
+  vpn_reserved_remote_asns = [8074, 8075, 12076, 65515, 65517, 65518, 65519, 65520]
+
   vpn_gateway_regions = {
     for region_key, region in var.regions : region_key => region
     if region.vpn_gateway != null
@@ -8,8 +10,9 @@ locals {
     for region_key, region in local.vpn_gateway_regions : {
       for index, name in region.vpn_gateway.public_ip_names :
       "${region_key}.${index}" => {
-        region_key = region_key
-        name       = name
+        region_key            = region_key
+        name                  = name
+        ip_configuration_name = "ipconfig-${index + 1}"
       }
     }
   ]...)
@@ -103,14 +106,30 @@ resource "azurerm_virtual_network_gateway" "regional_vpn" {
   vpn_type            = "RouteBased"
   sku                 = each.value.vpn_gateway.sku
   active_active       = true
-  bgp_enabled         = false
+  bgp_enabled         = each.value.vpn_gateway.bgp_settings != null
   tags                = var.tags
+
+  dynamic "bgp_settings" {
+    for_each = each.value.vpn_gateway.bgp_settings == null ? [] : [each.value.vpn_gateway.bgp_settings]
+
+    content {
+      asn = bgp_settings.value.asn
+
+      dynamic "peering_addresses" {
+        for_each = each.value.vpn_gateway.public_ip_names
+
+        content {
+          ip_configuration_name = local.vpn_public_ips["${each.key}.${peering_addresses.key}"].ip_configuration_name
+        }
+      }
+    }
+  }
 
   dynamic "ip_configuration" {
     for_each = each.value.vpn_gateway.public_ip_names
 
     content {
-      name                          = "ipconfig-${ip_configuration.key + 1}"
+      name                          = local.vpn_public_ips["${each.key}.${ip_configuration.key}"].ip_configuration_name
       public_ip_address_id          = azurerm_public_ip.vpn["${each.key}.${ip_configuration.key}"].id
       private_ip_address_allocation = "Dynamic"
       subnet_id                     = azurerm_subnet.hub["${each.key}.GatewaySubnet"].id

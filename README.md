@@ -1,9 +1,10 @@
 # AVSRouteMaps Terraform
 
 Terraform configuration for a two-region Azure hub-and-spoke network, plus an
-isolated East US 2 hub and spoke in a separate resource group. Both original
-regional hubs have active-active VPN gateways; the additional hub has no gateway;
-no VPN connections are deployed.
+simulated on-premises East US 2 hub and spoke in a separate resource group.
+Both original regional hubs have active-active, BGP-enabled VPN gateways.
+The Onprem hub has an active-standby gateway, with reciprocal IPsec/IKEv2
+connections to both regions.
 
 ![AVSRouteMaps two-region Azure network infographic](architecture-infographic.svg)
 
@@ -70,13 +71,21 @@ peers are configured for route exchange.
 The East US 2 hub `NTPUS-EUS2-VN-EXR-HUB-PRD-001` also contains
 `NTPUS-EUS2-VPN-GW-001`: a route-based, active-active `VpnGw2AZ` VPN gateway.
 It uses `NTPUS-EUS2-VPN-PIP-001` and `NTPUS-EUS2-VPN-PIP-002`, both Standard
-static public IPs spanning zones 1/2/3. BGP is disabled on this gateway.
+static public IPs spanning zones 1/2/3. BGP is enabled with ASN `65015`.
 The Central US hub `NTPUS-CUS-VN-EXR-HUB-PRD-001` contains
 `NTPUS-CUS-VPN-GW-001` with the same SKU and active-active, route-based
 configuration, using `NTPUS-CUS-VPN-PIP-001` and `NTPUS-CUS-VPN-PIP-002`
-as Standard static public IPs spanning zones 1/2/3. BGP is also disabled.
-VPN connections and gateway transit remain
-unconfigured.
+as Standard static public IPs spanning zones 1/2/3. BGP is enabled with ASN
+`65516`, preserving the existing Azure configuration.
+
+`OnPremLocalGateway-001-to-NTPUS-EUS2-VPN-GW-001` and
+`OnPremLocalGateway-001-to-NTPUS-CUS-VPN-GW-001` are BGP-enabled IPsec/IKEv2
+connections in the regional resource group. They share the local network
+gateway representing the Onprem VPN device, not either regional gateway.
+The Onprem gateway has four reciprocal connections: one for each of the two
+public endpoints in each active-active region. Each reciprocal connection
+uses the same shared key as its matching regional connection.
+Gateway transit remains disabled on all hub-spoke peerings.
 
 ### Spoke services
 
@@ -100,30 +109,31 @@ it is not a separately deployed stack. The example creates:
 | Resource | Name / configuration |
 | --- | --- |
 | Resource group | `Onprem-RG-001` in `eastus2` |
-| Standalone public IP | `Onprem-VPN-PIP-001`; Standard static IPv4, zones 1/2/3 |
-| Local network gateway | `OnPremLocalGateway-001` in `eastus2`; endpoint from `Onprem-VPN-PIP-001`; prefixes `10.150.0.0/16`, `10.160.0.0/16` |
+| VPN public IP | `Onprem-VPN-PIP-001`; existing Standard static IPv4, zones 1/2/3, attached to the Onprem gateway |
+| VPN gateway | `Onprem-VNG-001`; route-based `VpnGw1AZ`, active-standby, BGP ASN `65521` |
+| Local network gateway | `OnPremLocalGateway-001`; derives the Onprem public endpoint, ASN, BGP peer and hub prefix from the gateway resources |
+| Regional endpoint definitions | Four local network gateways named `<regional-public-IP-name>-LNG`, one per regional gateway public IP |
+| Reciprocal VPN connections | Four `Onprem-VNG-001-to-<regional-public-IP-name>` IPsec/IKEv2 connections with BGP enabled |
 | Hub VNet | `Onprem-VN-HUB-001`, `10.100.0.0/22` |
-| GatewaySubnet (reserved, no gateway) | `10.100.0.128/27` |
+| GatewaySubnet | `10.100.0.128/27`, used by `Onprem-VNG-001` |
 | Spoke VNet | `Onprem-VN-Spoke-1`, `10.100.20.0/24` |
 | WorkloadSubnet | Spoke's full `10.100.20.0/24` |
 
 Bidirectional hub-spoke peering enables network access and forwarded traffic,
 with gateway transit and remote gateway usage disabled. The additional
 network does not add Firewall, Route Server, Bastion, or workload VMs.
-It has no peering or VPN links to the original regional hubs and is therefore
-isolated from them. The original east-west UDRs and firewall policies are
-unchanged.
+The hub connects to both original regional hubs through VPN, not VNet peering.
+The original east-west UDRs and firewall policies are unchanged.
 
-The standalone public IP is not attached to a VPN gateway or NIC.
-The local network gateway references its allocated address as a remote endpoint;
-this is a resource-group-level definition, not an attachment to the Onprem VNet.
-The local network gateway has BGP ASN `65515` and peering address
-`172.147.229.48`. The BGP peering address must belong to the same remote VPN
-device represented by the public endpoint; a public endpoint address is not
-normally the device's BGP peering address. Verify this supplied address against
-the device's actual BGP configuration before deployment.
-No VPN connection is configured. The public IP alone does not provide a VPN
-device, so these resources do not establish VPN connectivity or a BGP session.
+A local network gateway is a remote-device definition, not a VPN device.
+`OnPremLocalGateway-001` now represents the real, simulated Onprem gateway
+using `Onprem-VPN-PIP-001` and the BGP address Azure assigns to its IP
+configuration. The reciprocal endpoint definitions similarly derive each
+regional public IP and its matching BGP peer, including both active-active
+instances. Do not copy regional gateway addresses into the Onprem definition.
+All remote ASNs must be nonreserved and differ from the Onprem ASN. East US 2
+uses `65015` instead of Azure's default `65515`, which cannot be used as a
+remote ASN in these local network gateway definitions.
 
 ## Connectivity and traffic flow
 
@@ -135,9 +145,13 @@ device, so these resources do not establish VPN connectivity or a BGP session.
 - Each `AzureFirewallSubnet` has a route for the other region's `/16` to the
   remote regional firewall. Cross-region flows therefore traverse both
   firewalls, and the return path traverses them in reverse.
-- There is no on-premises connection, VNet-to-VNet VPN, or gateway route
-  propagation. The two regional hubs host VPN gateways; the additional hub's
-  `GatewaySubnet` remains reserved.
+- Both regional gateways have BGP-enabled IPsec/IKEv2 connections to
+  `OnPremLocalGateway-001`, representing `Onprem-VNG-001`. Four reciprocal
+  Onprem connections cover both public endpoints in each regional gateway.
+  No VNet-to-VNet connection resources are used.
+- Hub-spoke gateway transit and remote gateways remain disabled, including
+  in Onprem. VPN/BGP establishment does not enable VPN access to all spokes.
+  No workload VMs are deployed for application-level connectivity testing.
 - Azure Bastion is deployed in each hub for private access to workloads that
   may be added to the peered VNets; no Bastion target VMs are deployed here.
 
@@ -152,25 +166,33 @@ configured.
 - Copy `terraform.tfvars.example` to `terraform.tfvars` and replace the
   subscription and network values. `terraform.tfvars` is
   ignored by Git.
-- `additional_network` configures the additional resource group, hub, spoke,
-  location, standalone `public_ip_name`, address spaces, and reserved gateway subnet. The gateway subnet
-  must be inside the hub. Keep network ranges non-overlapping before adding
-  any future external connectivity.
-- `additional_network.local_network_gateway` configures the local network
-  gateway name, address prefixes, and `bgp_settings` (remote ASN and BGP peering
-  address). It uses `additional_network.location`
-  and the allocated address of the public IP named by
-  `additional_network.public_ip_name`; no numeric IP needs to be copied into
-  `terraform.tfvars`.
-- No shared keys are required because no VPN connections are configured.
+- `additional_network` configures the Onprem resource group, hub, spoke,
+  location, `public_ip_name`, address spaces, and gateway subnet. The gateway
+  subnet must be inside the hub; keep all network ranges non-overlapping.
+- `additional_network.vpn_gateway` supplies the Onprem gateway name, SKU and
+  `bgp_settings.asn`. Its single IP configuration reuses the existing public
+  IP and GatewaySubnet.
+- `additional_network.local_network_gateway` supplies only the name.
+  Endpoint, hub prefix, ASN and Azure-assigned BGP peer are derived from the
+  actual Onprem resources; manual remote-IP/BGP inputs are no longer used.
+- The regional connections omit `shared_key`, so Azure generates their keys.
+  Reciprocal connections reference the matching regional key automatically.
+  The existing East US 2 key is retained. The provider stores sensitive keys
+  in Terraform state; protect state and saved plans and never commit or print
+  their contents.
 - `regions.<region>.vpn_gateway` configures each regional gateway name, SKU,
-  and two public IP names. Omit `vpn_gateway` for regions without a gateway.
+  and two public IP names. Optional `bgp_settings.asn` enables BGP with the
+  specified ASN; omitting it leaves BGP disabled. Omit `vpn_gateway` for regions
+  without a gateway in other topologies. This topology requires both regional
+  gateways with BGP enabled and nonreserved remote ASNs.
 
 Terraform outputs include regional prefixes, hub and spoke VNet IDs,
 Route Server IDs, Bastion host IDs, and Firewall private IPs.
-The `additional_network` output includes the new resource group name, VNet
-IDs only. VPN-related outputs and the external on-premises prefix output
-have been removed.
+The `additional_network` output includes resource and VNet IDs plus the
+Onprem gateway ID, public endpoint, ASN and BGP peer.
+`onprem_vpn_connection_id` retains the East US 2 connection ID;
+`centralus_vpn_connection_id` and `onprem_return_connection_ids` expose the
+other connection IDs without exposing shared keys.
 
 With Terraform 1.9 or later (for plan-time test overrides), validate the network topology without Azure access:
 
@@ -209,25 +231,27 @@ live connectivity.
 
 The default Terraform state is local. Configure a secured remote backend
 before using this configuration collaboratively or in production. Firewall,
-Bastion, Route Server, and public IP resources incur Azure charges.
+Bastion, Route Server, VPN gateways, and public IP resources incur Azure charges.
+VPN gateway provisioning commonly takes 30-60 minutes.
+
+For an existing deployment, do not apply a full plan that includes unrelated
+public-IP replacements or service changes. Deploy only the reviewed VPN
+resources independently through ARM when necessary and import them at their
+matching Terraform resource addresses. Preserve existing public IPs, the
+East US 2 connection and its key; do not apply an unrelated full plan.
 
 ## Updating gateways in an existing deployment
 
-Review a fresh Terraform plan before applying. Previously managed VPN
-gateways other than the East US 2 and Central US gateways, their public IPs,
-local network gateways, and connections may be destroyed. `Onprem-VNG-001`
-and its dedicated public IPs `OnpremVPN-PIP-001` and `OnpremVPN-PIP-002` will be
-destroyed on apply if previously deployed in this state. Its VNet and reserved
-GatewaySubnet are retained. The two regional gateways and their public IPs
-remain managed by this configuration. Previous on-premises
-connectivity and the links from the Onprem hub to
-East US 2 and Central US will be lost. Gateway-transit peering settings are
-disabled, while VNets, subnets, other peering, firewalls, Route Servers, and
-Bastion hosts are retained.
+Review a fresh Terraform plan before applying. This change adds the Onprem
+gateway using the existing public IP and GatewaySubnet, corrects the shared
+local network gateway to represent Onprem, and adds Central US and reciprocal
+connections. East US 2's ASN changes from `65515` to `65015`; Central US remains
+`65516`, and Onprem uses `65521`. ASN changes can interrupt BGP sessions.
 
-Remove `additional_network.vpn_gateway` from variable sources. Remove obsolete
-VPN inputs from other variable sources and update consumers of
-the removed VPN outputs. Existing hub VNet names containing `EXR` are
-intentionally retained to avoid replacing unrelated networks.
-Discard previously saved plans; do not apply a plan generated before this
-change. No Azure resource changes occur until a reviewed plan is applied.
+Add `additional_network.vpn_gateway` to existing variable sources and remove
+the old local network gateway `gateway_address`, `address_prefixes` and
+`bgp_settings` inputs. Those settings are now derived from the real gateway
+instead of accidentally pointing a regional gateway back to itself.
+Existing VNet names containing `EXR`, peerings, routes, firewalls, Route Servers,
+and Bastion definitions are retained. Discard old saved plans; do not apply a
+plan generated before these changes.
