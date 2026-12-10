@@ -8,6 +8,10 @@ mock_provider "azurerm" {
 }
 mock_provider "azapi" {}
 
+variables {
+  validation_admin_password = "Test-Only-Not-A-Real-Credential-42!"
+}
+
 override_resource {
   target          = azurerm_virtual_network_gateway.circuit["a"]
   override_during = plan
@@ -231,28 +235,32 @@ run "inspection_covers_more_specific_remote_routes" {
   }
 }
 
-run "validation_vms_are_opt_in" {
+run "validation_vms_can_be_disabled" {
   command = plan
+
+  variables {
+    validation_vms_enabled = false
+  }
 
   assert {
     condition = (
       length(azurerm_windows_virtual_machine.probe) == 0 &&
-      length(azurerm_network_interface.probe) == 0
+      length(azurerm_network_interface.probe) == 0 &&
+      length(azurerm_network_security_group.probe) == 0 &&
+      length(azurerm_virtual_machine_extension.probe) == 0
     )
-    error_message = "No validation VM or NIC may be created without explicit opt-in."
+    error_message = "Network-only deployments must omit validation VMs, NICs, NSGs, and extensions."
   }
 }
 
 run "windows_probes_are_private_and_cover_every_spoke" {
   command = plan
 
-  variables {
-    validation_vms_enabled    = true
-    validation_admin_password = "Test-Only-Not-A-Real-Credential-42!"
-  }
-
   assert {
     condition = (
+      var.validation_vms_enabled &&
+      toset(keys(azurerm_windows_virtual_machine.probe)) ==
+      setunion(toset(keys(azurerm_virtual_network.spoke)), toset(["onprem"])) &&
       length(azurerm_windows_virtual_machine.probe) == 7 &&
       length(azurerm_network_interface.probe) == 7 &&
       length(azurerm_network_security_group.probe) == 7 &&
@@ -268,17 +276,30 @@ run "windows_probes_are_private_and_cover_every_spoke" {
         vm.source_image_reference[0].sku == "2022-datacenter-azure-edition"
       ])
     )
-    error_message = "Opt-in must create exactly seven Windows Server probes, never NVAs or Linux VMs."
+    error_message = "The configured design must create one Windows Server probe in every regional and on-premises spoke."
   }
 
   assert {
     condition = alltrue([
-      for nic in azurerm_network_interface.probe :
+      for key, nic in azurerm_network_interface.probe :
       !nic.ip_forwarding_enabled &&
       nic.ip_configuration[0].public_ip_address_id == null &&
-      nic.ip_configuration[0].private_ip_address_allocation == "Static"
+      nic.ip_configuration[0].private_ip_address_allocation == "Static" &&
+      nic.ip_configuration[0].private_ip_address == cidrhost(local.probe_definitions[key].address_space, 10)
     ])
     error_message = "Validation NICs must use only static private addresses with IP forwarding disabled."
+  }
+
+  assert {
+    condition = alltrue([
+      for key, nsg in azurerm_network_security_group.probe :
+      toset(one([for rule in nsg.security_rule : rule.source_address_prefixes if rule.name == "BastionRdp"])) ==
+      toset(concat(
+        [for region in var.regions : region.hub.subnets["AzureBastionSubnet"]],
+        key == "onprem" && var.additional_network.bastion != null ? [var.additional_network.bastion.subnet_prefix] : []
+      ))
+    ])
+    error_message = "Only the on-premises Windows VM may add RDP access from the new on-premises Bastion subnet; existing regional Bastion access must remain unchanged."
   }
 }
 
@@ -286,7 +307,7 @@ run "reject_missing_windows_password" {
   command = plan
 
   variables {
-    validation_vms_enabled = true
+    validation_admin_password = null
   }
 
   expect_failures = [var.validation_admin_password]

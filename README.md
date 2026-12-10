@@ -6,8 +6,9 @@ Two independent managed transit gateways represent two circuits/peering
 locations. Each exposes two customer-facing tunnels and connects to **both**
 regional workload gateways, so either circuit can reach the same workloads.
 
-This is the desired configuration, not a claim about deployed resources.
-No Azure deployment or disruptive testing was performed for this change.
+This design is not by itself proof of deployed resources or routed connectivity.
+Bastion provisioning does not validate the VPN topology, and no disruptive
+routing testing is performed as part of Bastion deployment.
 Route Server summarization over this complete managed-gateway topology remains
 a **mandatory live pilot gate**, not an assumed or mock-verified capability.
 
@@ -19,8 +20,8 @@ For the resource relationships and routed traffic paths, see the
 ## Deployment inventory
 
 The configuration creates two resource groups, five hub/transit VNets, seven
-spoke VNets, five managed VPN gateways, and the services below. Seven private
-Windows Server validation VMs are optional and disabled by default.
+spoke VNets, five managed VPN gateways, and the services below. Each spoke
+includes one private Windows Server validation VM, enabled by default.
 Names, address ranges, SKUs, and tags are provided through `variables.tf` and
 `terraform.tfvars`.
 
@@ -29,14 +30,14 @@ Names, address ranges, SKUs, and tags are provided through `variables.tf` and
 | East US 2 | `10.36.0.0/16` | `NTPUS-EUS2-VN-EXR-HUB-PRD-001` | `10.36.0.0/22` |
 | Central US | `10.37.0.0/16` | `NTPUS-CUS-VN-EXR-HUB-PRD-001` | `10.37.0.0/22` |
 
-| Region | Spoke VNet | Address space |
-| --- | --- | --- |
-| East US 2 | `NTPUS-EUS2-VN-Spoke-1` | `10.36.20.0/24` |
-| East US 2 | `NTPUS-EUS2-VN-Spoke-2` | `10.36.21.0/24` |
-| East US 2 | `NTPUS-EUS2-VN-Spoke-3` | `10.36.22.0/24` |
-| Central US | `NTPUS-CUS-VN-Spoke-1` | `10.37.20.0/24` |
-| Central US | `NTPUS-CUS-VN-Spoke-2` | `10.37.21.0/24` |
-| Central US | `NTPUS-CUS-VN-Spoke-3` | `10.37.22.0/24` |
+| Region | Spoke VNet | Address space | Windows Server private IP |
+| --- | --- | --- | --- |
+| East US 2 | `NTPUS-EUS2-VN-Spoke-1` | `10.36.20.0/24` | `10.36.20.10` |
+| East US 2 | `NTPUS-EUS2-VN-Spoke-2` | `10.36.21.0/24` | `10.36.21.10` |
+| East US 2 | `NTPUS-EUS2-VN-Spoke-3` | `10.36.22.0/24` | `10.36.22.10` |
+| Central US | `NTPUS-CUS-VN-Spoke-1` | `10.37.20.0/24` | `10.37.20.10` |
+| Central US | `NTPUS-CUS-VN-Spoke-2` | `10.37.21.0/24` | `10.37.21.10` |
+| Central US | `NTPUS-CUS-VN-Spoke-3` | `10.37.22.0/24` | `10.37.22.10` |
 
 ### Hub subnets
 
@@ -129,13 +130,18 @@ summarization requirement. See the [Route Server configuration and restrictions]
 Each spoke contains:
 
 - One `WorkloadSubnet` using the spoke's full `/24` address space.
+- One private Windows Server 2022 Azure Edition VM at host address `.10`,
+  with a private NIC and NSG.
 
-When `validation_vms_enabled = true`, each of the seven spokes also contains
-one Windows Server 2022 Azure Edition VM, private NIC, and NSG. No VM has a
-public IP or IP forwarding enabled. A Custom Script extension configures IIS
+All seven VMs use `Standard_F1als_v7` (1 vCPU, 2 GiB RAM), the smallest
+eligible size found in both East US 2 and Central US for the target
+subscription. East US 2 has four VMs, including the simulated on-premises
+spoke; Central US has three. No VM has a public IP or IP forwarding enabled.
+A Custom Script extension configures IIS
 on private TCP/8080 with an identity-bearing health response. NSGs allow probes
 from the seven spoke prefixes and RDP from the regional Bastion subnets, then
-deny other inbound traffic. The VMs are test endpoints, never NVAs.
+deny other inbound traffic. The on-premises VM also permits RDP from its own
+hub's Bastion subnet when configured. The VMs are test endpoints, never NVAs.
 
 The workload subnet uses the entire spoke prefix. To add more subnet
 segmentation, update the spoke address/subnet configuration and route-table
@@ -156,14 +162,27 @@ it is not a separately deployed stack. The example creates:
 | Reciprocal VPN connections | Four `Onprem-VNG-001-to-<circuit-public-IP-name>` IPsec/IKEv2 connections with BGP enabled |
 | Hub VNet | `Onprem-VN-HUB-001`, `10.100.0.0/22` |
 | GatewaySubnet | `10.100.0.128/27`, used by `Onprem-VNG-001` |
+| AzureBastionSubnet | `10.100.1.0/26` in `Onprem-VN-HUB-001` |
+| Azure Bastion | `Onprem-Bastion-001`, Basic SKU, with Standard static `Onprem-Bastion-PIP-001` |
 | Spoke VNet | `Onprem-VN-Spoke-1`, `10.100.20.0/24` |
 | WorkloadSubnet | Spoke's full `10.100.20.0/24` |
+| Windows Server VM | Windows Server 2022 Azure Edition, `Standard_F1als_v7`, private IP `10.100.20.10` |
 
 All seven hub-to-spoke peerings enable gateway transit. Each spoke uses only
 its own hub's remote gateway. The on-premises location and active-standby mode
-remain unchanged; no Firewall, Route Server, or Bastion is added there.
-Use Run Command for the on-premises Windows VM; do not assume Basic Bastion
-can target it across VPN.
+remain unchanged; no Firewall or Route Server is added there.
+Use the on-premises hub's own Basic Bastion for browser-based RDP to
+`10.100.20.10` through the existing hub/spoke peering, or use Run Command.
+Do not assume the regional Basic Bastion hosts can target it across VPN.
+
+`additional_network.bastion` supplies the host name, public IP name, and subnet
+prefix. Omit this optional object to omit on-premises Bastion resources in
+other configurations. Its subnet must be `/26` or larger, contained in the
+hub, and non-overlapping with GatewaySubnet. Bastion uses `bastion_sku` and
+incurs ongoing Azure charges.
+
+The Bastion public IP retains its immutable `FirstPartyUsage=/Unprivileged`
+IP tag to avoid replacing the public IP and Bastion during Terraform updates.
 
 A local network gateway is a remote-device definition, not a VPN device.
 `OnPremLocalGateway-001` now represents the real, simulated Onprem gateway
@@ -233,7 +252,8 @@ configured.
 Terraform outputs include regional prefixes, hub and spoke VNet IDs,
 Route Server IDs, Bastion host IDs, and Firewall private IPs.
 The `additional_network` output includes resource and VNet IDs plus the
-Onprem gateway ID, public endpoint, ASN and BGP peer.
+Onprem gateway ID, public endpoint, ASN and BGP peer. When configured, it also
+includes the on-premises Bastion host ID and public IP address.
 `circuit_gateway_ids`, `backbone_connection_ids`, and `route_summary_policy_ids`
 describe the new topology. Legacy connection output names are deprecated:
 `onprem_vpn_connection_id` now aliases circuit A and `centralus_vpn_connection_id`
@@ -248,31 +268,60 @@ Invoke-Pester -Script .\tests\Validation.Tests.ps1
 ```
 
 Terraform tests use mock providers. Pester tests exercise local validation
-logic only. Neither deploys resources or proves live Azure routing. If local
+logic and the secure planning wrapper with Terraform mocked. Neither deploys
+resources or proves live Azure routing. If local
 script policy blocks Pester, use an approved process-only execution policy;
 do not change machine-wide policy for this lab.
 
-## Optional Windows Server credentials
+## Windows Server credentials and size
 
-Keep `validation_vms_enabled = false` until credentials and VM costs are
-approved. To prepare a future plan without writing a password to a variable file:
+Windows VMs are enabled by default and in both supplied variable files.
+Set `validation_vms_enabled = false` for a network-only deployment.
+Supply credentials securely before planning; do not write a password to a
+variable file. Use the secure planning command:
 
 ```powershell
-$password = Read-Host 'Windows lab administrator password' -AsSecureString
-$env:TF_VAR_validation_admin_password = [Net.NetworkCredential]::new('', $password).Password
-try {
-    terraform plan '-var=validation_vms_enabled=true' -out=reviewed.tfplan
-} finally {
-    Remove-Item Env:\TF_VAR_validation_admin_password
-    $password.Dispose()
-}
+.\scripts\New-LabPlan.ps1
 ```
 
-The default size is `Standard_D2s_v5`, with a Generation 2 Windows Server 2022
-Azure Edition image and Trusted Launch. Changing sizes requires compatible
-image/security support. The password must satisfy Azure Windows complexity
-rules. Sensitive Terraform inputs still appear in state and saved plans:
-protect both, use a secured backend, and never commit or print them.
+If Windows blocks local scripts and your organization's policy permits it,
+use a dedicated process without changing user or machine execution policy:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\New-LabPlan.ps1
+```
+
+The script prompts with `Read-Host -AsSecureString` when
+`TF_VAR_validation_admin_password` is not already set, supplies it to the
+Terraform process, and restores the original environment and working directory
+even if planning fails. It always plans from the repository root and saves
+`reviewed.tfplan` there by default; `-PlanPath` changes the plan path and
+`-TerraformArguments` accepts additional Terraform plan arguments.
+
+Review the plan, then use `terraform apply reviewed.tfplan` so Terraform reads
+the credentials from the saved plan rather than requiring another password
+input. The script never applies resources. A bare `terraform plan` still
+requires `TF_VAR_validation_admin_password` to be set; the missing-password
+validation is intentional.
+
+The selected size is [`Standard_F1als_v7`](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/compute-optimized/falsv7-series),
+with 1 vCPU, 2 GiB RAM, no local temporary disk, and an NVMe OS disk controller.
+It uses the existing Generation 2 Windows Server 2022 Azure Edition image,
+Secure Boot, vTPM, and Standard SSD managed OS disk.
+
+On December 9, 2026, read-only Azure queries confirmed that this was the
+smallest unrestricted x64 Generation 2 size meeting the Windows Desktop
+Experience minimum of 2 GiB in both configured regions. The subscription had
+sufficient regional and VM-family vCPU quota. Smaller B-series sizes were
+restricted for this subscription. Both regional image listings support
+NVMe and Trusted Launch, so the shared `validation_vm_size` setting covers
+all seven spokes without separate regional overrides.
+
+SKU listings and quota do not reserve deployment capacity; recheck them before
+applying. Changing sizes requires Generation 2, Trusted Launch, and NVMe
+support. The password must satisfy Azure Windows complexity rules. Sensitive
+Terraform inputs still appear in state and saved plans: protect both, use a
+secured backend, and never commit or print them.
 
 ## Live validation gates and failure matrix
 
@@ -359,7 +408,7 @@ independent ExpressRoute connectivity or a regional-disaster test.
 
 1. Copy `terraform.tfvars.example` to `terraform.tfvars` and supply real
    subscription and network values. Review the new `circuit_sites` defaults,
-   regional ASN changes, diagnostics costs, and optional Windows credentials.
+   regional ASN changes, diagnostics costs, and required Windows credentials.
 2. Authenticate with Azure and select the target subscription:
 
    ```powershell
@@ -373,13 +422,13 @@ independent ExpressRoute connectivity or a regional-disaster test.
    terraform init
    terraform fmt -check -recursive
    terraform validate
-   terraform plan
+   .\scripts\New-LabPlan.ps1
    ```
 
 4. Apply only after reviewing the plan:
 
    ```powershell
-   terraform apply
+   terraform apply reviewed.tfplan
    ```
 
 The default Terraform state is local. Configure a secured remote backend
@@ -387,10 +436,10 @@ before using this configuration collaboratively or in production. Firewall,
 Bastion, Route Server, VPN gateways, and public IP resources incur Azure charges.
 VPN gateway provisioning commonly takes 30-60 minutes.
 
-Do not apply unrelated public-IP replacements or service changes. No plan or
-apply against Azure was run for this change. Code-only tests cannot verify
-subscription quotas, service/API availability, policy provisioning, Windows
-bootstrap, or actual route propagation.
+Do not apply unrelated public-IP replacements or service changes. A scoped
+Bastion deployment does not validate the rest of the topology. Read-only SKU and quota checks
+do not prove deployment-time capacity. Code-only tests cannot verify
+service/API provisioning, Windows bootstrap, or actual route propagation.
 
 ## Updating gateways in an existing deployment
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1700" viewBox="0 0 1800 1700" role="img" aria-labelledby="title description">
   <title id="title">AVSRouteMaps NVA-free maximum-resiliency VPN simulation</title>
-  <desc id="description">Desired configuration, not verified deployed state. Two managed active-active transit gateways represent circuits A and B. Four customer-facing tunnels connect the simulated on-premises gateway to their endpoints. Both transit gateways connect to both regional workload gateways. Regional Route Servers apply inbound spoke summaries, gateway transit is enabled, and seven private Windows Server probes are optional. No NVAs are deployed. Live route summarization and failover must be verified.</desc>
+  <desc id="description">Desired configuration, not verified deployed state. Two managed active-active transit gateways represent circuits A and B. Four customer-facing tunnels connect the simulated on-premises gateway to their endpoints. Both transit gateways connect to both regional workload gateways. Regional Route Servers apply inbound spoke summaries, gateway transit is enabled, and all seven spokes include one private Windows Server 2022 VM using Standard_F1als_v7 with 1 vCPU and 2 GiB RAM. No NVAs are deployed. Live route summarization and failover must be verified.</desc>
   <defs>
     <linearGradient id="header" x1="0" x2="1" y1="0" y2="1">
       <stop offset="0" stop-color="#102a43"/>
@@ -48,7 +48,7 @@
   <text x="54" y="52" class="headerTag">DESIRED CONFIGURATION | LIVE SUMMARY PILOT REQUIRED</text>
   <text x="54" y="91" class="title">AVSRouteMaps | NVA-Free Resiliency Lab</text>
   <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  5 hub/transit VNets  |  7 spokes</text>
-  <text x="1745" y="84" text-anchor="end" class="subtitle">Five managed VPN gateways  |  Optional Windows Server probes</text>
+  <text x="1745" y="84" text-anchor="end" class="subtitle">Five managed VPN gateways  |  Seven private Windows Server VMs</text>
 
   <!-- Regional panels -->
   <rect x="45" y="150" width="840" height="795" rx="14" class="region"/>
@@ -97,7 +97,7 @@
   <text x="487" y="550" class="serviceTitle">Azure Bastion Basic</text>
   <text x="465" y="572" class="small">Standard static public IP; browser-based private RDP</text>
 
-  <text x="70" y="627" class="sectionTitle">3 SPOKE VNets | OPTIONAL PRIVATE WINDOWS SERVER PROBES</text>
+  <text x="70" y="627" class="sectionTitle">3 SPOKE VNets | ONE PRIVATE WINDOWS SERVER VM EACH</text>
   <rect x="65" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="79" y="664" class="serviceTitle">Spoke 1 | 10.36.20.0/24</text>
   <text x="79" y="684" class="tiny mono">NTPUS-EUS2-VN-Spoke-1</text>
@@ -105,7 +105,10 @@
   <text x="79" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="79" y="741" class="small">East-west route via local firewall</text>
   <text x="79" y="760" class="small">Hub peering with forwarding</text>
-  <text x="79" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
+  <text x="79" y="785" class="serviceTitle">Windows Server 2022</text>
+  <text x="79" y="806" class="tiny mono">F1als_v7 | 1 vCPU | 2 GiB</text>
+  <text x="79" y="827" class="tiny">Private 10.36.20.10 | TCP/8080</text>
+  <text x="79" y="848" class="tiny">Trusted Launch | NVMe OS disk</text>
 
   <rect x="328" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="342" y="664" class="serviceTitle">Spoke 2 | 10.36.21.0/24</text>
@@ -114,7 +117,10 @@
   <text x="342" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="342" y="741" class="small">East-west route via local firewall</text>
   <text x="342" y="760" class="small">Hub peering with forwarding</text>
-  <text x="342" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
+  <text x="342" y="785" class="serviceTitle">Windows Server 2022</text>
+  <text x="342" y="806" class="tiny mono">F1als_v7 | 1 vCPU | 2 GiB</text>
+  <text x="342" y="827" class="tiny">Private 10.36.21.10 | TCP/8080</text>
+  <text x="342" y="848" class="tiny">Trusted Launch | NVMe OS disk</text>
 
   <rect x="591" y="640" width="254" height="230" rx="8" class="spoke"/>
   <text x="605" y="664" class="serviceTitle">Spoke 3 | 10.36.22.0/24</text>
@@ -123,7 +129,10 @@
   <text x="605" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="605" y="741" class="small">East-west route via local firewall</text>
   <text x="605" y="760" class="small">Hub peering with forwarding</text>
-  <text x="605" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
+  <text x="605" y="785" class="serviceTitle">Windows Server 2022</text>
+  <text x="605" y="806" class="tiny mono">F1als_v7 | 1 vCPU | 2 GiB</text>
+  <text x="605" y="827" class="tiny">Private 10.36.22.10 | TCP/8080</text>
+  <text x="605" y="848" class="tiny">Trusted Launch | NVMe OS disk</text>
   <rect x="65" y="883" width="800" height="43" rx="7" fill="#e5f2fb" stroke="#b9d7e9"/>
   <text x="465" y="910" text-anchor="middle" class="small" font-weight="700">Hub allows gateway transit | Spokes use own hub gateway | Forwarding enabled</text>
 
@@ -173,7 +182,7 @@
   <text x="1357" y="550" class="serviceTitle">Azure Bastion Basic</text>
   <text x="1335" y="572" class="small">Standard static public IP; browser-based private RDP</text>
 
-  <text x="940" y="627" class="sectionTitle">3 SPOKE VNets | OPTIONAL PRIVATE WINDOWS SERVER PROBES</text>
+  <text x="940" y="627" class="sectionTitle">3 SPOKE VNets | ONE PRIVATE WINDOWS SERVER VM EACH</text>
   <rect x="935" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="949" y="664" class="serviceTitle">Spoke 1 | 10.37.20.0/24</text>
   <text x="949" y="684" class="tiny mono">NTPUS-CUS-VN-Spoke-1</text>
@@ -181,7 +190,10 @@
   <text x="949" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="949" y="741" class="small">East-west route via local firewall</text>
   <text x="949" y="760" class="small">Hub peering with forwarding</text>
-  <text x="949" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
+  <text x="949" y="785" class="serviceTitle">Windows Server 2022</text>
+  <text x="949" y="806" class="tiny mono">F1als_v7 | 1 vCPU | 2 GiB</text>
+  <text x="949" y="827" class="tiny">Private 10.37.20.10 | TCP/8080</text>
+  <text x="949" y="848" class="tiny">Trusted Launch | NVMe OS disk</text>
 
   <rect x="1198" y="640" width="253" height="230" rx="8" class="spoke"/>
   <text x="1212" y="664" class="serviceTitle">Spoke 2 | 10.37.21.0/24</text>
@@ -190,7 +202,10 @@
   <text x="1212" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="1212" y="741" class="small">East-west route via local firewall</text>
   <text x="1212" y="760" class="small">Hub peering with forwarding</text>
-  <text x="1212" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
+  <text x="1212" y="785" class="serviceTitle">Windows Server 2022</text>
+  <text x="1212" y="806" class="tiny mono">F1als_v7 | 1 vCPU | 2 GiB</text>
+  <text x="1212" y="827" class="tiny">Private 10.37.21.10 | TCP/8080</text>
+  <text x="1212" y="848" class="tiny">Trusted Launch | NVMe OS disk</text>
 
   <rect x="1461" y="640" width="254" height="230" rx="8" class="spoke"/>
   <text x="1475" y="664" class="serviceTitle">Spoke 3 | 10.37.22.0/24</text>
@@ -199,7 +214,10 @@
   <text x="1475" y="719" class="small" font-weight="700">WorkloadSubnet /24</text>
   <text x="1475" y="741" class="small">East-west route via local firewall</text>
   <text x="1475" y="760" class="small">Hub peering with forwarding</text>
-  <text x="1475" y="785" class="tiny" fill="#008272">Windows Server VM opt-in; TCP/8080</text>
+  <text x="1475" y="785" class="serviceTitle">Windows Server 2022</text>
+  <text x="1475" y="806" class="tiny mono">F1als_v7 | 1 vCPU | 2 GiB</text>
+  <text x="1475" y="827" class="tiny">Private 10.37.22.10 | TCP/8080</text>
+  <text x="1475" y="848" class="tiny">Trusted Launch | NVMe OS disk</text>
   <rect x="935" y="883" width="800" height="43" rx="7" fill="#e8f3f8" stroke="#c3dce8"/>
   <text x="1335" y="910" text-anchor="middle" class="small" font-weight="700">Hub allows gateway transit | Spokes use own hub gateway | Forwarding enabled</text>
 
@@ -255,7 +273,7 @@
 
   <text x="1200" y="1294" class="small" font-weight="700">Prerequisites &amp; security</text>
   <text x="1200" y="1317" class="small">Local gateway BGP settings do not establish a session.</text>
-  <text x="1200" y="1336" class="small">Private Windows VMs are opt-in; protect administrator passwords.</text>
+  <text x="1200" y="1336" class="small">Private Windows VMs are enabled; protect administrator passwords.</text>
   <text x="1200" y="1355" class="small">Protect Terraform state. All Azure resource charges apply.</text>
   <text x="70" y="1391" class="tiny muted">Illustrates resources and routing declared by this repository; review effective routes and a fresh Terraform plan before applying changes.</text>
   <rect x="45" y="1425" width="1710" height="245" rx="12" class="card"/>
@@ -265,13 +283,14 @@
 
   <rect x="70" y="1510" width="360" height="84" rx="8" class="spoke"/>
   <text x="90" y="1536" class="serviceTitle">Additional spoke | 10.100.20.0/24</text>
-  <text x="90" y="1558" class="small">WorkloadSubnet /24; optional Windows probe</text>
-  <text x="90" y="1580" class="small">Bidirectional peering; own-hub gateway transit</text>
+  <text x="90" y="1558" class="small">WorkloadSubnet /24; Windows Server 2022</text>
+  <text x="90" y="1580" class="small">F1als_v7 | 10.100.20.10 | TCP/8080</text>
 
-  <rect x="530" y="1510" width="570" height="84" rx="8" class="hub"/>
+  <rect x="530" y="1510" width="570" height="96" rx="8" class="hub"/>
   <text x="550" y="1536" class="serviceTitle">Additional hub | 10.100.0.0/22</text>
   <text x="550" y="1558" class="small">Onprem-VNG-001 | VpnGw1AZ active-standby</text>
   <text x="550" y="1580" class="small">GatewaySubnet 10.100.0.128/27 | BGP ASN 65521</text>
+  <text x="550" y="1598" class="tiny">Basic Bastion | Onprem-Bastion-001 | AzureBastionSubnet 10.100.1.0/26</text>
 
   <rect x="1210" y="1510" width="515" height="84" rx="8" fill="#fff9ee" stroke="#e8d4a9"/>
   <text x="1230" y="1536" class="serviceTitle">VPN links to transit circuits A and B</text>

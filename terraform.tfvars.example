@@ -10,9 +10,10 @@ bastion_sku             = "Basic"
 # Circuit sites a/b default to 10.38.0.0/22 (eastus2, ASN 65011)
 # and 10.39.0.0/22 (centralus, ASN 65012), using managed VpnGw1AZ gateways.
 # No NVAs are deployed. Override circuit_sites to change those defaults.
-validation_vms_enabled = false
+validation_vms_enabled = true
+validation_vm_size     = "Standard_F1als_v7"
 diagnostics_enabled    = true
-# Supply TF_VAR_validation_admin_password securely before opting in to Windows VMs.
+# Run .\scripts\New-LabPlan.ps1, or supply TF_VAR_validation_admin_password securely.
 
 additional_network = {
   resource_group_name   = "Onprem-RG-001"
@@ -32,6 +33,11 @@ additional_network = {
   }
   local_network_gateway = {
     name = "OnPremLocalGateway-001"
+  }
+  bastion = {
+    name           = "Onprem-Bastion-001"
+    public_ip_name = "Onprem-Bastion-PIP-001"
+    subnet_prefix  = "10.100.1.0/26"
   }
 }
 

@@ -7,9 +7,11 @@ Route Server control-plane policy, not packet forwarding.
 ```mermaid
 flowchart LR
     subgraph Onprem["Simulated on-premises - East US 2 - separate resource group"]
-        OnpremSpoke["10.100.20.0/24<br/>Optional private Windows Server probe"]
+        OnpremSpoke["10.100.20.0/24<br/>Windows Server 2022 - Standard_F1als_v7<br/>1 vCPU - 2 GiB - private 10.100.20.10"]
         OnpremVPN["Onprem-VNG-001<br/>Hub 10.100.0.0/22<br/>VpnGw1AZ active-standby<br/>ASN 65521"]
+        OnpremBastion["Onprem-Bastion-001<br/>Azure Bastion Basic<br/>AzureBastionSubnet 10.100.1.0/26"]
         OnpremSpoke <-->|"own-hub gateway transit"| OnpremVPN
+        OnpremBastion -->|"private RDP over hub/spoke peering"| OnpremSpoke
     end
 
     subgraph SiteA["Circuit surrogate A - East US 2"]
@@ -27,11 +29,15 @@ flowchart LR
             EastRS["Route Server - branch-to-branch<br/>Inbound spoke map to 10.36.0.0/16"]
             EastFW["Azure Firewall Basic"]
         end
-        EastSpokes["Three spokes<br/>10.36.20.0/24 - 10.36.21.0/24 - 10.36.22.0/24<br/>Optional private Windows Server VM in each"]
-        EastVPN <-->|"own-hub gateway transit"| EastSpokes
-        EastSpokes -.->|"three inbound policy connections"| EastRS
+        subgraph EastSpokes["Three spokes - one private Windows Server 2022 VM each - Standard_F1als_v7 (1 vCPU / 2 GiB)"]
+            EastSpoke1["10.36.20.0/24<br/>Windows Server - 10.36.20.10"]
+            EastSpoke2["10.36.21.0/24<br/>Windows Server - 10.36.21.10"]
+            EastSpoke3["10.36.22.0/24<br/>Windows Server - 10.36.22.10"]
+        end
+        EastVPN <-->|"own-hub gateway transit"| EastSpoke1 & EastSpoke2 & EastSpoke3
+        EastSpoke1 & EastSpoke2 & EastSpoke3 -.->|"inbound policy connection"| EastRS
         EastRS -.->|"automatic gateway integration"| EastVPN
-        EastSpokes <-->|"remote /16, hub /22, spoke /24 UDRs"| EastFW
+        EastSpoke1 & EastSpoke2 & EastSpoke3 <-->|"remote /16, hub /22, spoke /24 UDRs"| EastFW
     end
     subgraph Central["Central US workload region"]
         subgraph CentralHub["Existing hub - 10.37.0.0/22"]
@@ -39,11 +45,15 @@ flowchart LR
             CentralRS["Route Server - branch-to-branch<br/>Inbound spoke map to 10.37.0.0/16"]
             CentralFW["Azure Firewall Basic"]
         end
-        CentralSpokes["Three spokes<br/>10.37.20.0/24 - 10.37.21.0/24 - 10.37.22.0/24<br/>Optional private Windows Server VM in each"]
-        CentralVPN <-->|"own-hub gateway transit"| CentralSpokes
-        CentralSpokes -.->|"three inbound policy connections"| CentralRS
+        subgraph CentralSpokes["Three spokes - one private Windows Server 2022 VM each - Standard_F1als_v7 (1 vCPU / 2 GiB)"]
+            CentralSpoke1["10.37.20.0/24<br/>Windows Server - 10.37.20.10"]
+            CentralSpoke2["10.37.21.0/24<br/>Windows Server - 10.37.21.10"]
+            CentralSpoke3["10.37.22.0/24<br/>Windows Server - 10.37.22.10"]
+        end
+        CentralVPN <-->|"own-hub gateway transit"| CentralSpoke1 & CentralSpoke2 & CentralSpoke3
+        CentralSpoke1 & CentralSpoke2 & CentralSpoke3 -.->|"inbound policy connection"| CentralRS
         CentralRS -.->|"automatic gateway integration"| CentralVPN
-        CentralSpokes <-->|"remote /16, hub /22, spoke /24 UDRs"| CentralFW
+        CentralSpoke1 & CentralSpoke2 & CentralSpoke3 <-->|"remote /16, hub /22, spoke /24 UDRs"| CentralFW
     end
     A <-->|"BGP VNet-to-VNet transport"| EastVPN
     A <-->|"BGP VNet-to-VNet transport"| CentralVPN
@@ -71,11 +81,17 @@ flowchart LR
 - East-west UDRs cover the remote `/16`, hub `/22`, and all remote spoke prefixes.
   BGP propagation stays enabled. Hybrid traffic is not newly firewall-forced.
   Existing broad inter-region Firewall policy is retained.
-- Windows Server 2022 probes are opt-in, private, identity-bearing TCP/8080
-  endpoints, with sensitive administrator-password input and no IP forwarding.
+- All seven spokes include a private Windows Server 2022 VM at `.10`, using
+  `Standard_F1als_v7` (1 vCPU, 2 GiB) in both regions. These are identity-bearing
+  TCP/8080 endpoints with Trusted Launch, NVMe OS disks, sensitive
+  administrator-password input, and no public IP or IP forwarding. They are
+  enabled by default; `validation_vms_enabled = false` opts out.
 - The original regional Bastion services and hub subnet layout are retained
   but omitted above for clarity. Gateway, Route Server, and Firewall diagnostics
   go to an optional lab Log Analytics workspace.
+- The on-premises hub adds its own optional Basic Bastion with a Standard static
+  public IP and dedicated `10.100.1.0/26` subnet. Only the on-premises VM's NSG
+  gains RDP access from this subnet; no VPN or routing changes are required.
 - The on-premises gateway/location remain a shared dependency. Transit-site
   isolation is not an entire Azure-region outage or an ExpressRoute SLA test.
 

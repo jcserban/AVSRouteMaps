@@ -180,7 +180,7 @@ variable "bastion_sku" {
 }
 
 variable "additional_network" {
-  description = "Simulated on-premises hub and spoke with a BGP VPN gateway, its public IP, and a local network gateway representing that endpoint."
+  description = "Simulated on-premises hub and spoke with a BGP VPN gateway, its public IP, a local network gateway, and optional Azure Bastion."
   type = object({
     resource_group_name   = string
     location              = string
@@ -200,6 +200,11 @@ variable "additional_network" {
     local_network_gateway = object({
       name = string
     })
+    bastion = optional(object({
+      name           = string
+      public_ip_name = string
+      subnet_prefix  = string
+    }))
   })
 
   validation {
@@ -213,4 +218,17 @@ variable "additional_network" {
     error_message = "Additional network address spaces and the gateway subnet must be valid IPv4 CIDR prefixes."
   }
 
+  validation {
+    condition = var.additional_network.bastion == null ? true : try(
+      can(cidrnetmask(var.additional_network.bastion.subnet_prefix)) &&
+      tonumber(split("/", var.additional_network.bastion.subnet_prefix)[1]) <= 26 &&
+      tonumber(split("/", var.additional_network.bastion.subnet_prefix)[1]) > tonumber(split("/", var.additional_network.hub_address_space)[1]) &&
+      cidrhost(var.additional_network.bastion.subnet_prefix, 0) == split("/", var.additional_network.bastion.subnet_prefix)[0] &&
+      cidrhost("${cidrhost(var.additional_network.bastion.subnet_prefix, 0)}/${split("/", var.additional_network.hub_address_space)[1]}", 0) == cidrhost(var.additional_network.hub_address_space, 0) &&
+      cidrhost("${cidrhost(var.additional_network.bastion.subnet_prefix, 0)}/${min(tonumber(split("/", var.additional_network.bastion.subnet_prefix)[1]), tonumber(split("/", var.additional_network.gateway_subnet_prefix)[1]))}", 0) !=
+      cidrhost("${cidrhost(var.additional_network.gateway_subnet_prefix, 0)}/${min(tonumber(split("/", var.additional_network.bastion.subnet_prefix)[1]), tonumber(split("/", var.additional_network.gateway_subnet_prefix)[1]))}", 0),
+      false
+    )
+    error_message = "The on-premises Bastion subnet must be a canonical IPv4 /26 or larger inside the hub, without overlapping GatewaySubnet."
+  }
 }

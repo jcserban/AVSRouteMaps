@@ -130,3 +130,87 @@ Describe 'Private data-plane evidence' {
         Test-LabProbeThreshold -State $state -Origin $origin -RequiredSamples 30 -LimitSeconds 300 | Should Be $true
     }
 }
+
+Describe 'Secure Terraform planning' {
+    function terraform {
+        param([string]$Command)
+        throw 'Terraform must be mocked for secure planning tests.'
+    }
+
+    BeforeEach {
+        $script:originalPassword = $env:TF_VAR_validation_admin_password
+        $script:originalExitCode = $global:LASTEXITCODE
+        $script:originalLocation = (Get-Location).Path
+        $env:TF_VAR_validation_admin_password = $null
+
+        Mock Read-Host {
+            ConvertTo-SecureString 'Test-Only-Not-A-Real-Credential-42!' -AsPlainText -Force
+        }
+        Mock terraform {
+            param($Command)
+            $Command | Should Be 'plan'
+            $env:TF_VAR_validation_admin_password | Should Be 'Test-Only-Not-A-Real-Credential-42!'
+            (Get-Location).Path | Should Be (Split-Path $scripts -Parent)
+            $global:LASTEXITCODE = 0
+        }
+    }
+
+    AfterEach {
+        $env:TF_VAR_validation_admin_password = $script:originalPassword
+        $global:LASTEXITCODE = $script:originalExitCode
+        Set-Location $script:originalLocation
+    }
+
+    It 'prompts securely, passes the password to Terraform, and cleans up without printing it' {
+        Push-Location $TestDrive
+        $callerLocation = (Get-Location).Path
+        try {
+            $output = & (Join-Path $scripts 'New-LabPlan.ps1') *>&1 | Out-String
+            $output | Should Not Match 'Test-Only-Not-A-Real-Credential-42!'
+            Assert-MockCalled Read-Host -Times 1 -Exactly -Scope It -ParameterFilter { $AsSecureString }
+            Assert-MockCalled terraform -Times 1 -Exactly -Scope It
+            [string]::IsNullOrEmpty($env:TF_VAR_validation_admin_password) | Should Be $true
+            (Get-Location).Path | Should Be $callerLocation
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
+    It 'preserves an existing environment password without prompting' {
+        $env:TF_VAR_validation_admin_password = 'Existing-Test-Only-Credential-42!'
+        Mock terraform {
+            $env:TF_VAR_validation_admin_password | Should Be 'Existing-Test-Only-Credential-42!'
+            $global:LASTEXITCODE = 0
+        }
+
+        & (Join-Path $scripts 'New-LabPlan.ps1')
+
+        Assert-MockCalled Read-Host -Times 0 -Exactly -Scope It
+        $env:TF_VAR_validation_admin_password | Should Be 'Existing-Test-Only-Credential-42!'
+    }
+
+    It 'clears the prompted password and restores the caller location when planning fails' {
+        Mock terraform { $global:LASTEXITCODE = 1 }
+        Push-Location $TestDrive
+        $callerLocation = (Get-Location).Path
+        try {
+            { & (Join-Path $scripts 'New-LabPlan.ps1') } | Should Throw 'Terraform plan failed'
+            [string]::IsNullOrEmpty($env:TF_VAR_validation_admin_password) | Should Be $true
+            (Get-Location).Path | Should Be $callerLocation
+        }
+        finally {
+            Pop-Location
+        }
+    }
+
+    It 'does not run Terraform when password entry is cancelled' {
+        Mock Read-Host { throw 'Password entry cancelled.' }
+
+        { & (Join-Path $scripts 'New-LabPlan.ps1') } | Should Throw 'Password entry cancelled.'
+
+        Assert-MockCalled terraform -Times 0 -Exactly -Scope It
+        [string]::IsNullOrEmpty($env:TF_VAR_validation_admin_password) | Should Be $true
+        (Get-Location).Path | Should Be $script:originalLocation
+    }
+}

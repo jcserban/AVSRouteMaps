@@ -143,6 +143,48 @@ resource "azurerm_subnet" "additional_gateway" {
   address_prefixes     = [var.additional_network.gateway_subnet_prefix]
 }
 
+resource "azurerm_subnet" "additional_bastion" {
+  count = var.additional_network.bastion == null ? 0 : 1
+
+  name                 = "AzureBastionSubnet"
+  resource_group_name  = azurerm_resource_group.additional_network.name
+  virtual_network_name = azurerm_virtual_network.additional_hub.name
+  address_prefixes     = [var.additional_network.bastion.subnet_prefix]
+}
+
+resource "azurerm_public_ip" "additional_bastion" {
+  count = var.additional_network.bastion == null ? 0 : 1
+
+  name                = var.additional_network.bastion.public_ip_name
+  location            = var.additional_network.location
+  resource_group_name = azurerm_resource_group.additional_network.name
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  ip_version          = "IPv4"
+  tags                = var.tags
+
+  # Removing this deployed IP tag replaces both the public IP and Bastion.
+  ip_tags = {
+    FirstPartyUsage = "/Unprivileged"
+  }
+}
+
+resource "azurerm_bastion_host" "additional_network" {
+  count = var.additional_network.bastion == null ? 0 : 1
+
+  name                = var.additional_network.bastion.name
+  location            = var.additional_network.location
+  resource_group_name = azurerm_resource_group.additional_network.name
+  sku                 = var.bastion_sku
+  tags                = var.tags
+
+  ip_configuration {
+    name                 = "bastion-ip-configuration"
+    subnet_id            = azurerm_subnet.additional_bastion[0].id
+    public_ip_address_id = azurerm_public_ip.additional_bastion[0].id
+  }
+}
+
 resource "azurerm_virtual_network" "additional_spoke" {
   name                = var.additional_network.spoke_name
   location            = var.additional_network.location

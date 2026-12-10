@@ -41,15 +41,17 @@ output "firewall_private_ips" {
 }
 
 output "additional_network" {
-  description = "Simulated on-premises network and VPN gateway connection details."
+  description = "Simulated on-premises network, VPN gateway connection details, and optional Bastion."
   value = {
-    resource_group_name = azurerm_resource_group.additional_network.name
-    hub_vnet_id         = azurerm_virtual_network.additional_hub.id
-    spoke_vnet_id       = azurerm_virtual_network.additional_spoke.id
-    vpn_gateway_id      = azurerm_virtual_network_gateway.additional_network.id
-    public_ip_address   = azurerm_public_ip.additional_network.ip_address
-    bgp_asn             = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].asn
-    bgp_peering_address = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].peering_addresses[0].default_addresses[0]
+    resource_group_name       = azurerm_resource_group.additional_network.name
+    hub_vnet_id               = azurerm_virtual_network.additional_hub.id
+    spoke_vnet_id             = azurerm_virtual_network.additional_spoke.id
+    vpn_gateway_id            = azurerm_virtual_network_gateway.additional_network.id
+    public_ip_address         = azurerm_public_ip.additional_network.ip_address
+    bgp_asn                   = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].asn
+    bgp_peering_address       = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].peering_addresses[0].default_addresses[0]
+    bastion_host_id           = var.additional_network.bastion == null ? null : azurerm_bastion_host.additional_network[0].id
+    bastion_public_ip_address = var.additional_network.bastion == null ? null : azurerm_public_ip.additional_bastion[0].ip_address
   }
 }
 

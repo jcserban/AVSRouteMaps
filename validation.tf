@@ -1,17 +1,17 @@
 variable "validation_vms_enabled" {
-  description = "Opt in to one private Windows Server validation VM per spoke (seven for the example topology)."
+  description = "Create one private Windows Server validation VM per spoke (seven for the example topology). Disable for network-only deployments."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "validation_admin_username" {
-  description = "Local administrator name for the optional Windows Server validation VMs."
+  description = "Local administrator name for the Windows Server validation VMs."
   type        = string
   default     = "labadmin"
 }
 
 variable "validation_admin_password" {
-  description = "Windows administrator password, supplied via TF_VAR_validation_admin_password. Sensitive but still stored in Terraform state."
+  description = "Windows administrator password, supplied securely by scripts\\New-LabPlan.ps1 or TF_VAR_validation_admin_password. Sensitive but still stored in Terraform state."
   type        = string
   sensitive   = true
   default     = null
@@ -21,14 +21,14 @@ variable "validation_admin_password" {
       length(var.validation_admin_password) >= 12 && length(var.validation_admin_password) <= 123,
       false
     )
-    error_message = "Enabling Windows validation VMs requires a 12-123 character administrator password meeting Azure Windows complexity rules; supply it through a sensitive input, not a committed tfvars file."
+    error_message = "Windows validation VMs require a 12-123 character administrator password meeting Azure Windows complexity rules. Run .\\scripts\\New-LabPlan.ps1 to enter it securely, or set TF_VAR_validation_admin_password; never commit the password."
   }
 }
 
 variable "validation_vm_size" {
-  description = "Size of the optional Windows Server VMs. Must support the Generation 2 image and Trusted Launch."
+  description = "Size of the Windows Server VMs. Must support the Generation 2 image, Trusted Launch, and NVMe."
   type        = string
-  default     = "Standard_D2s_v5"
+  default     = "Standard_F1als_v7"
 }
 
 locals {
@@ -81,14 +81,17 @@ resource "azurerm_network_security_group" "probe" {
   }
 
   security_rule {
-    name                       = "BastionRdp"
-    priority                   = 110
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "3389"
-    source_address_prefixes    = [for region in var.regions : region.hub.subnets["AzureBastionSubnet"]]
+    name                   = "BastionRdp"
+    priority               = 110
+    direction              = "Inbound"
+    access                 = "Allow"
+    protocol               = "Tcp"
+    source_port_range      = "*"
+    destination_port_range = "3389"
+    source_address_prefixes = concat(
+      [for region in var.regions : region.hub.subnets["AzureBastionSubnet"]],
+      each.key == "onprem" && var.additional_network.bastion != null ? [var.additional_network.bastion.subnet_prefix] : []
+    )
     destination_address_prefix = "*"
   }
 
@@ -143,6 +146,7 @@ resource "azurerm_windows_virtual_machine" "probe" {
   provision_vm_agent    = true
   secure_boot_enabled   = true
   vtpm_enabled          = true
+  disk_controller_type  = "NVMe"
   tags                  = var.tags
 
   os_disk {

@@ -8,6 +8,10 @@ mock_provider "azurerm" {
 }
 mock_provider "azapi" {}
 
+variables {
+  validation_vms_enabled = false
+}
+
 run "networks_with_gateway_transit" {
   command = plan
 
@@ -337,6 +341,139 @@ run "reciprocal_connections_use_matching_keys" {
     )
     error_message = "On-premises must have exactly four reciprocal BGP/IKEv2 connections, each using its circuit's shared key."
   }
+}
+
+run "onprem_bastion_uses_its_own_hub_and_public_ip" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_subnet.additional_bastion[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-HUB-001/subnets/AzureBastionSubnet"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_public_ip.additional_bastion[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/publicIPAddresses/Onprem-Bastion-PIP-001"
+    }
+  }
+
+  assert {
+    condition = (
+      length(azurerm_bastion_host.additional_network) == 1 &&
+      azurerm_bastion_host.additional_network[0].name == var.additional_network.bastion.name &&
+      azurerm_bastion_host.additional_network[0].resource_group_name == azurerm_resource_group.additional_network.name &&
+      azurerm_bastion_host.additional_network[0].location == var.additional_network.location &&
+      azurerm_bastion_host.additional_network[0].sku == var.bastion_sku &&
+      azurerm_bastion_host.additional_network[0].ip_configuration[0].subnet_id == azurerm_subnet.additional_bastion[0].id &&
+      azurerm_bastion_host.additional_network[0].ip_configuration[0].public_ip_address_id == azurerm_public_ip.additional_bastion[0].id &&
+      azurerm_subnet.additional_bastion[0].name == "AzureBastionSubnet" &&
+      azurerm_subnet.additional_bastion[0].virtual_network_name == azurerm_virtual_network.additional_hub.name &&
+      azurerm_subnet.additional_bastion[0].address_prefixes[0] == var.additional_network.bastion.subnet_prefix &&
+      azurerm_public_ip.additional_bastion[0].name == var.additional_network.bastion.public_ip_name &&
+      azurerm_public_ip.additional_bastion[0].resource_group_name == azurerm_resource_group.additional_network.name &&
+      azurerm_public_ip.additional_bastion[0].location == var.additional_network.location &&
+      azurerm_public_ip.additional_bastion[0].sku == "Standard" &&
+      azurerm_public_ip.additional_bastion[0].allocation_method == "Static"
+    )
+    error_message = "On-premises Bastion must use its own hub's dedicated subnet and Standard static public IP in the on-premises resource group."
+  }
+}
+
+run "onprem_bastion_can_be_omitted" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+    }
+  }
+
+  assert {
+    condition = (
+      length(azurerm_bastion_host.additional_network) == 0 &&
+      length(azurerm_public_ip.additional_bastion) == 0 &&
+      length(azurerm_subnet.additional_bastion) == 0
+    )
+    error_message = "Omitting additional_network.bastion must preserve a network without on-premises Bastion resources."
+  }
+}
+
+run "reject_undersized_onprem_bastion_subnet" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+      bastion = {
+        name           = "Onprem-Bastion-001"
+        public_ip_name = "Onprem-Bastion-PIP-001"
+        subnet_prefix  = "10.100.1.0/27"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_network]
+}
+
+run "reject_overlapping_onprem_bastion_subnet" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+      bastion = {
+        name           = "Onprem-Bastion-001"
+        public_ip_name = "Onprem-Bastion-PIP-001"
+        subnet_prefix  = "10.100.0.128/26"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_network]
 }
 
 run "reject_reserved_remote_asn" {
