@@ -1,5 +1,5 @@
 variable "validation_vms_enabled" {
-  description = "Create one private Windows Server validation VM per spoke (seven for the example topology). Disable for network-only deployments."
+  description = "Create one private Windows Server validation VM per spoke (eight for the example topology). Disable for network-only deployments."
   type        = bool
   default     = true
 }
@@ -50,6 +50,15 @@ locals {
         subnet_id           = azurerm_subnet.additional_spoke_workload.id
         address_space       = var.additional_network.spoke_address_space
       }
+    },
+    {
+      for key, spoke in var.additional_network.extra_spokes : "onprem-${key}" => {
+        region              = "onprem"
+        location            = var.additional_network.location
+        resource_group_name = azurerm_resource_group.additional_network.name
+        subnet_id           = azurerm_subnet.additional_extra_spoke_workload[key].id
+        address_space       = spoke.address_space
+      }
     }
   )
 
@@ -57,7 +66,12 @@ locals {
     for key, probe in local.probe_definitions : key => probe if var.validation_vms_enabled
   }
 
-  probe_source_prefixes = [for probe in local.probe_definitions : probe.address_space]
+  probe_source_prefixes = {
+    for key, probe in local.probe_definitions : key => [
+      for source_key, source in local.probe_definitions : source.address_space
+      if probe.region != "onprem" || source.region != "onprem" || source_key == key
+    ]
+  }
 }
 
 resource "azurerm_network_security_group" "probe" {
@@ -76,7 +90,7 @@ resource "azurerm_network_security_group" "probe" {
     protocol                   = "Tcp"
     source_port_range          = "*"
     destination_port_range     = "8080"
-    source_address_prefixes    = local.probe_source_prefixes
+    source_address_prefixes    = local.probe_source_prefixes[each.key]
     destination_address_prefix = "*"
   }
 
@@ -90,7 +104,7 @@ resource "azurerm_network_security_group" "probe" {
     destination_port_range = "3389"
     source_address_prefixes = concat(
       [for region in var.regions : region.hub.subnets["AzureBastionSubnet"]],
-      each.key == "onprem" && var.additional_network.bastion != null ? [var.additional_network.bastion.subnet_prefix] : []
+      each.value.region == "onprem" && var.additional_network.bastion != null ? [var.additional_network.bastion.subnet_prefix] : []
     )
     destination_address_prefix = "*"
   }
@@ -180,7 +194,7 @@ resource "azurerm_virtual_machine_extension" "probe" {
   settings = jsonencode({
     commandToExecute = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${textencodebase64(templatefile("${path.module}/scripts/Initialize-Probe.ps1.tftpl", {
       identity_base64 = base64encode(jsonencode({ probe_id = each.key, region = each.value.region }))
-      source_prefixes = join(",", local.probe_source_prefixes)
+      source_prefixes = join(",", local.probe_source_prefixes[each.key])
     }), "UTF-16LE")}"
   })
 }

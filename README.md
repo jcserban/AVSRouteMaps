@@ -19,8 +19,9 @@ For the resource relationships and routed traffic paths, see the
 
 ## Deployment inventory
 
-The configuration creates two resource groups, five hub/transit VNets, seven
-spoke VNets, five managed VPN gateways, and the services below. Each spoke
+The configuration creates two resource groups, five hub/transit VNets, eight
+spoke VNets, five managed VPN gateways, two regional Basic firewalls, one
+on-premises Standard firewall, and the services below. Each spoke
 includes one private Windows Server validation VM, enabled by default.
 Names, address ranges, SKUs, and tags are provided through `variables.tf` and
 `terraform.tfvars`.
@@ -129,25 +130,28 @@ summarization requirement. See the [Route Server configuration and restrictions]
 
 Each spoke contains:
 
-- One `WorkloadSubnet` using the spoke's full `/24` address space.
+- One `WorkloadSubnet` using the spoke's full address space (`/24` for the
+  original spokes and `/16` for `Onprem-VN-Spoke-2`).
 - One private Windows Server 2022 Azure Edition VM at host address `.10`,
   with a private NIC and NSG.
 
-All seven VMs use `Standard_F1als_v7` (1 vCPU, 2 GiB RAM), the smallest
+All eight VMs use `Standard_F1als_v7` (1 vCPU, 2 GiB RAM), the smallest
 eligible size found in both East US 2 and Central US for the target
-subscription. East US 2 has four VMs, including the simulated on-premises
-spoke; Central US has three. No VM has a public IP or IP forwarding enabled.
+subscription. East US 2 has five VMs, including the two simulated on-premises
+spokes; Central US has three. No VM has a public IP or IP forwarding enabled.
 A Custom Script extension configures IIS
-on private TCP/8080 with an identity-bearing health response. NSGs allow probes
-from the seven spoke prefixes and RDP from the regional Bastion subnets, then
-deny other inbound traffic. The on-premises VM also permits RDP from its own
-hub's Bastion subnet when configured. The VMs are test endpoints, never NVAs.
+on private TCP/8080 with an identity-bearing health response. NSGs and guest
+firewall rules permit private probes between the regional and on-premises
+spokes, but exclude traffic between the two on-premises spokes. NSGs permit
+RDP from the regional Bastion subnets, then deny other inbound traffic.
+Both on-premises VMs also permit RDP from their own hub's Bastion subnet when
+configured. The VMs are test endpoints, never NVAs.
 
 The workload subnet uses the entire spoke prefix. To add more subnet
 segmentation, update the spoke address/subnet configuration and route-table
 associations.
 
-### Additional hub and spoke
+### Additional hub and spokes
 
 `additional-network.tf` extends the same Terraform configuration and state;
 it is not a separately deployed stack. The example creates:
@@ -161,19 +165,42 @@ it is not a separately deployed stack. The example creates:
 | Circuit endpoint definitions | Four local network gateways named `<circuit-public-IP-name>-LNG`, one per transit endpoint |
 | Reciprocal VPN connections | Four `Onprem-VNG-001-to-<circuit-public-IP-name>` IPsec/IKEv2 connections with BGP enabled |
 | Hub VNet | `Onprem-VN-HUB-001`, `10.100.0.0/22` |
+| AzureFirewallSubnet | `10.100.0.64/26` in `Onprem-VN-HUB-001` |
+| Azure Firewall | `Onprem-AFW-001`, Standard SKU, with Standard-tier `Onprem-AFW-001-policy` |
+| Firewall public IP | `Onprem-AFW-PIP-001`, Standard static IPv4 |
+| Hybrid inspection routes | Both on-premises workload subnets route Azure prefixes to the firewall; GatewaySubnet routes both on-premises spoke prefixes back through the same firewall |
 | GatewaySubnet | `10.100.0.128/27`, used by `Onprem-VNG-001` |
 | AzureBastionSubnet | `10.100.1.0/26` in `Onprem-VN-HUB-001` |
 | Azure Bastion | `Onprem-Bastion-001`, Basic SKU, with Standard static `Onprem-Bastion-PIP-001` |
-| Spoke VNet | `Onprem-VN-Spoke-1`, `10.100.20.0/24` |
-| WorkloadSubnet | Spoke's full `10.100.20.0/24` |
-| Windows Server VM | Windows Server 2022 Azure Edition, `Standard_F1als_v7`, private IP `10.100.20.10` |
+| Spoke 1 VNet / WorkloadSubnet | `Onprem-VN-Spoke-1`, full `10.100.20.0/24` |
+| Spoke 1 Windows Server VM | Windows Server 2022 Azure Edition, `Standard_F1als_v7`, private IP `10.100.20.10` |
+| Spoke 2 VNet / WorkloadSubnet | `Onprem-VN-Spoke-2`, full `10.150.0.0/16` |
+| Spoke 2 Windows Server VM | `probe-onprem-spoke-2`, same Windows image, size, Trusted Launch, NVMe OS disk, IIS bootstrap and private-only networking; private IP `10.150.0.10` |
 
-All seven hub-to-spoke peerings enable gateway transit. Each spoke uses only
+All eight hub-to-spoke peerings enable gateway transit. Each spoke uses only
 its own hub's remote gateway. The on-premises location and active-standby mode
-remain unchanged; no Firewall or Route Server is added there.
+remain unchanged. The new on-premises firewall is Standard independently of
+the regional `firewall_sku_tier`; no Route Server is added there.
 Use the on-premises hub's own Basic Bastion for browser-based RDP to
-`10.100.20.10` through the existing hub/spoke peering, or use Run Command.
+`10.100.20.10` or `10.150.0.10` through hub/spoke peering, or use Run Command.
 Do not assume the regional Basic Bastion hosts can target it across VPN.
+
+`additional_network.extra_spokes.spoke_2` configures the second spoke without
+changing the original spoke or VM's Terraform resource addresses. The optional
+`extra_spokes` map defaults to empty for configurations that need only the
+original spoke. Extra prefixes must be canonical IPv4 `/28` or larger to
+support VM host address 10, and all VNet ranges must remain non-overlapping.
+The two on-premises spokes are deliberately isolated: they have no direct
+peering, the firewall has no inter-spoke allow rule, and their NSGs and Windows
+HTTP rules exclude the other on-premises prefix.
+
+`additional_network.firewall` supplies the firewall name, public IP name, and
+subnet prefix. Omit this optional object to omit the on-premises firewall,
+policy, public IP, and hybrid inspection UDRs in other configurations. Its
+subnet must be a canonical IPv4 `/26` or larger inside the hub, without
+overlapping GatewaySubnet or AzureBastionSubnet. Standard does not require the
+Basic tier's management subnet/public IP; forced tunneling is not enabled.
+The firewall and its diagnostic logs incur ongoing Azure charges.
 
 `additional_network.bastion` supplies the host name, public IP name, and subnet
 prefix. Omit this optional object to omit on-premises Bastion resources in
@@ -203,21 +230,33 @@ not directly BGP-peered with one another.
 - The two hub VNets are globally peered with forwarded traffic enabled.
 - Each regional workload subnet has routes for the remote hub `/22`, each
   remote spoke `/24`, and the remote `/16` fallback to its local Azure Firewall.
-- Each `AzureFirewallSubnet` has the same remote-prefix coverage to the
+- Each regional `AzureFirewallSubnet` has the same remote-prefix coverage to the
   remote regional firewall. Cross-region flows therefore traverse both
   firewalls, and the return path traverses them in reverse.
 - Equal-prefix UDRs take precedence over BGP/system routes. The more-specific
   UDRs prevent native/BGP `/24` or `/22` routes from bypassing a `/16` UDR.
-  BGP propagation remains enabled. Hybrid on-premises/spoke traffic uses
-  gateway transit; it is **not newly forced through the firewalls**.
+  BGP propagation remains enabled.
+- Both on-premises workload subnets share UDRs for both regional `/16` ranges,
+  their hub prefixes, and every regional spoke prefix to the on-premises
+  Standard firewall. Its firewall subnet uses BGP-learned VPN routes outward.
+  The on-premises GatewaySubnet has exact `10.100.20.0/24` and `10.150.0.0/16`
+  UDRs to the same firewall, overriding the peering routes for replies and
+  Azure-initiated flows. Both route tables retain BGP propagation. No default route or
+  on-premises hub/control-subnet route is added.
+- Hybrid workload traffic is inspected at the on-premises firewall in both
+  directions, with new connections allowed from either side. It continues
+  through the existing gateway-transit/circuit paths, not the regional
+  firewalls. Internet traffic and local Bastion access are not redirected.
 - Either transit site connects on-premises to both regional workload gateways.
   Cross-region east-west inspection still uses global hub peering, not the
   simulated circuit backbone.
 
 The east-west Firewall Policy rule is intentionally broad: it allows every
 protocol and port between the two regional aggregate ranges. Review that access
-scope before deployment. No other workload-specific firewall rules are
-configured.
+scope before deployment. The on-premises policy is also broad: all protocols
+and ports are allowed between either on-premises spoke and the two regional
+aggregate ranges, in either initiation direction. It adds no Internet allow
+rule. Narrow these lab policies before production use.
 
 ## Variables and outputs
 
@@ -225,12 +264,18 @@ configured.
 - Copy `terraform.tfvars.example` to `terraform.tfvars` and replace the
   subscription and network values. `terraform.tfvars` is
   ignored by Git.
-- `additional_network` configures the Onprem resource group, hub, spoke,
+- `additional_network` configures the Onprem resource group, hub, spokes,
   location, `public_ip_name`, address spaces, and gateway subnet. The gateway
   subnet must be inside the hub; keep all network ranges non-overlapping.
 - `additional_network.vpn_gateway` supplies the Onprem gateway name, SKU and
   `bgp_settings.asn`. Its single IP configuration reuses the existing public
   IP and GatewaySubnet.
+- `additional_network.extra_spokes` adds named spokes with `name` and
+  `address_space` fields, each with a matching private validation VM when
+  `validation_vms_enabled` is true.
+- `additional_network.firewall` enables the independent Standard firewall and
+  symmetric hybrid inspection described above. It is enabled in the example
+  and local variable files.
 - `additional_network.local_network_gateway` supplies only the name.
   Endpoint, hub prefix, ASN and Azure-assigned BGP peer are derived from the
   actual Onprem resources; manual remote-IP/BGP inputs are no longer used.
@@ -246,14 +291,22 @@ configured.
   regional spokes.
 - `diagnostics_enabled` defaults to true: a 30-day Log Analytics workspace
   collects supported gateway, Route Server, and Firewall log/metric categories.
+  This includes the on-premises firewall when configured.
   Categories are discovered from each resource rather than inventing unsupported
-  Route Server log names. Workspace ingestion and seven Windows VMs add costs.
+  Route Server log names. Workspace ingestion and eight Windows VMs add costs.
 
 Terraform outputs include regional prefixes, hub and spoke VNet IDs,
 Route Server IDs, Bastion host IDs, and Firewall private IPs.
 The `additional_network` output includes resource and VNet IDs plus the
 Onprem gateway ID, public endpoint, ASN and BGP peer. When configured, it also
 includes the on-premises Bastion host ID and public IP address.
+Its `spoke_vnet_ids` map includes both on-premises spokes; the existing
+`spoke_vnet_id` remains an alias for the original spoke.
+When the firewall is configured, it also includes `firewall_id`,
+`firewall_private_ip`, and `firewall_public_ip_address`. The validation manifest
+includes both on-premises spoke prefixes and their shared expected inspection
+prefixes/next hop. Re-export the schema-version-2 manifest before validation;
+older manifests and baseline evidence must not be reused.
 `circuit_gateway_ids`, `backbone_connection_ids`, and `route_summary_policy_ids`
 describe the new topology. Legacy connection output names are deprecated:
 `onprem_vpn_connection_id` now aliases circuit A and `centralus_vpn_connection_id`
@@ -315,7 +368,7 @@ Experience minimum of 2 GiB in both configured regions. The subscription had
 sufficient regional and VM-family vCPU quota. Smaller B-series sizes were
 restricted for this subscription. Both regional image listings support
 NVMe and Trusted Launch, so the shared `validation_vm_size` setting covers
-all seven spokes without separate regional overrides.
+all eight spokes without separate regional overrides.
 
 SKU listings and quota do not reserve deployment capacity; recheck them before
 applying. Changing sizes requires Generation 2, Trusted Launch, and NVMe
@@ -354,10 +407,14 @@ failure testing or describe summarization as working.
 .\scripts\Test-Lab.ps1 -ManifestPath .\lab-validation.json
 ```
 
-All seven VMs concurrently probe all other private endpoints and verify their
-identities. The script also checks customer/backbone connection state, rejects
+All eight VMs concurrently probe all other private endpoints. Permitted paths
+must return the expected identity; traffic between the two on-premises VMs
+must fail in every scenario. The script also checks customer/backbone connection state, rejects
 unexpected on-premises bypass connections, and verifies active spoke inspection
-UDRs. Evidence is written under the ignored `validation-evidence` directory.
+UDRs, including both on-premises spokes when their firewall is configured. Also
+verify that the on-premises GatewaySubnet is associated with its hybrid route
+table and that its exact routes for both spoke prefixes point to the same firewall.
+Evidence is written under the ignored `validation-evidence` directory.
 Keep VM UTC clocks synchronized.
 
 **Inspection evidence:** in the Log Analytics workspace, correlate the test's
@@ -365,15 +422,18 @@ TCP/8080 source/destination flows in **both** regional Firewall network logs,
 in each direction. Allow for log ingestion delay. The script captures effective
 NIC routes but does not automatically certify paired Firewall log evidence;
 its completion is not an inspection/security sign-off.
+For hybrid probes, correlate on-premises/Azure TCP/8080 flows at
+`Onprem-AFW-001` in both initiation directions; those flows are not expected
+in the regional firewall logs.
 
 | Scenario argument | Operator-verified fault | Expected private data plane |
 | --- | --- | --- |
-| `baseline` | All four customer tunnels and backbone links connected | All pairs succeed |
-| `tunnel-a0-down`, `tunnel-a1-down`, `tunnel-b0-down`, `tunnel-b1-down` | Exactly that customer endpoint connection down | All pairs recover through remaining paths |
+| `baseline` | All four customer tunnels and backbone links connected | All permitted pairs succeed; on-premises spokes remain isolated |
+| `tunnel-a0-down`, `tunnel-a1-down`, `tunnel-b0-down`, `tunnel-b1-down` | Exactly that customer endpoint connection down | Permitted pairs recover through remaining paths |
 | `circuit-a-down`, `circuit-b-down` | Both customer tunnels on that circuit down; backbone intact | Both regions remain reachable through the other circuit |
 | `site-a-down`, `site-b-down` | Customer tunnels AND both directions of that transit site's two backbone links down | Both regions remain reachable through the surviving site |
-| `both-circuits-down` | All four customer tunnels down; backbone intact | Hybrid probes fail; regional/local probes still succeed; on-premises summaries withdraw |
-| `restored` | Restore every changed setting; all connections connected | All pairs and route/inspection checks pass again |
+| `both-circuits-down` | All four customer tunnels down; backbone intact | Hybrid probes fail; regional probes still succeed; on-premises spokes stay isolated; on-premises summaries withdraw |
+| `restored` | Restore every changed setting; all connections connected | Permitted pairs and route/inspection checks pass again; isolation is retained |
 
 For each approved, manually applied fault, supply the successful full baseline
 evidence and the UTC time at which the fault was actually verified:
@@ -441,6 +501,19 @@ Bastion deployment does not validate the rest of the topology. Read-only SKU and
 do not prove deployment-time capacity. Code-only tests cannot verify
 service/API provisioning, Windows bootstrap, or actual route propagation.
 
+### Public IP deletion and replacement
+
+All Terraform-managed public IPs may be deleted or replaced, including VPN,
+circuit, Route Server, Firewall data/management, and Bastion IPs. None has a
+`prevent_destroy` lifecycle guard. Removing these guards does not itself delete
+or replace any IP, and `terraform plan` never deletes Azure resources.
+
+Generate and review a fresh plan after lifecycle-rule changes; do not reuse
+older `main.tfplan` or `reviewed.tfplan` files. Review every proposed deletion
+or replacement before applying: public IP changes can disrupt VPN endpoints,
+Firewall connectivity, or Bastion access. Azure still requires in-use IPs to
+be detached or their dependent services changed before deletion.
+
 ## Updating gateways in an existing deployment
 
 Discard old saved plans, including any existing `main.tfplan`. Back up state
@@ -454,6 +527,10 @@ Existing regional VNets, gateway public IPs, Firewalls, Bastion, and the
 on-premises gateway/location are retained. Arrange a reviewed staged cutover
 and rollback, prove the summary pilot, and verify old direct paths are absent.
 This is not a zero-downtime migration or an instruction to apply blindly.
+Adding the on-premises Standard firewall changes the hybrid data path through
+new workload/GatewaySubnet UDRs and can interrupt existing sessions. Review
+those route-table associations and the new service cost before applying a
+fresh plan in an approved maintenance window.
 
 After the first route map upgrade, Microsoft documents that older Route Server
 delete APIs can fail with `RouteServerHasAssociatedHubIPConfigurationCannotBeDeleted`.

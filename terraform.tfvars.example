@@ -24,6 +24,12 @@ additional_network = {
   gateway_subnet_prefix = "10.100.0.128/27"
   spoke_name            = "Onprem-VN-Spoke-1"
   spoke_address_space   = "10.100.20.0/24"
+  extra_spokes = {
+    spoke_2 = {
+      name          = "Onprem-VN-Spoke-2"
+      address_space = "10.150.0.0/16"
+    }
+  }
   vpn_gateway = {
     name = "Onprem-VNG-001"
     sku  = "VpnGw1AZ"
@@ -33,6 +39,11 @@ additional_network = {
   }
   local_network_gateway = {
     name = "OnPremLocalGateway-001"
+  }
+  firewall = {
+    name           = "Onprem-AFW-001"
+    public_ip_name = "Onprem-AFW-PIP-001"
+    subnet_prefix  = "10.100.0.64/26"
   }
   bastion = {
     name           = "Onprem-Bastion-001"

@@ -15,12 +15,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabValidation.ps1')
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 $manifestHash = (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash
-if ($manifest.schema_version -ne 1 -or $manifest.expected_summaries.Count -ne 2 -or
+if ($manifest.schema_version -ne 2 -or $manifest.expected_summaries.Count -ne 2 -or
+    $manifest.onprem_spoke_prefixes.Count -lt 1 -or
     @($manifest.customer_connections.PSObject.Properties).Count -ne 4 -or
     @($manifest.backbone_connections.PSObject.Properties).Count -ne 8) {
-    throw 'Export a current validation_manifest output with two regional summaries, four customer connections and eight backbone connection resources.'
+    throw 'Export a current schema-version-2 validation_manifest output with both regional summaries, on-premises spoke prefixes, four customer connections and eight backbone connection resources.'
 }
-if ($Mode -eq 'All' -and @($manifest.probes.PSObject.Properties).Count -ne ($manifest.spoke_prefixes.Count + 1)) {
+if ($Mode -eq 'All' -and @($manifest.probes.PSObject.Properties).Count -ne ($manifest.spoke_prefixes.Count + $manifest.onprem_spoke_prefixes.Count)) {
     throw 'Enable and deploy the Windows validation VMs, or use -Mode Routes for the summary-only pilot.'
 }
 foreach ($probe in $manifest.probes.PSObject.Properties) {
@@ -103,7 +104,7 @@ $evidence = [ordered]@{
     scenario = $Scenario; manifest_sha256 = $manifestHash; started_utc = [datetime]::UtcNow.ToString('o')
     route_gate_passed = $false; private_probes_passed = $false; effective_inspection_routes_passed = $false
     completed_successfully = $false
-    firewall_log_review = 'Required separately: correlate private TCP/8080 flows at BOTH regional firewalls.'
+    firewall_log_review = 'Required separately: correlate cross-region TCP/8080 flows at BOTH regional firewalls and hybrid flows at the on-premises firewall when configured.'
 }
 $jobs = @()
 try {
@@ -132,16 +133,7 @@ try {
     if ($Mode -eq 'All') {
         $probeScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Invoke-PrivateProbe.ps1') -Raw
         foreach ($source in $manifest.probes.PSObject.Properties) {
-            $targets = @(
-                foreach ($destination in $manifest.probes.PSObject.Properties) {
-                    if ($destination.Name -eq $source.Name) { continue }
-                    $hybrid = ($source.Value.region -eq 'onprem') -ne ($destination.Value.region -eq 'onprem')
-                    [ordered]@{
-                        key = $destination.Name; region = $destination.Value.region; private_ip = $destination.Value.private_ip
-                        expect_reachable = -not ($Scenario -eq 'both-circuits-down' -and $hybrid)
-                    }
-                }
-            )
+            $targets = @(Get-LabProbeTargets -SourceKey $source.Name -Probes $manifest.probes -Scenario $Scenario)
             $configuration = @{ source = $source.Name; origin_utc = $origin.ToString('o'); targets = $targets } | ConvertTo-Json -Depth 6 -Compress
             $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($configuration))
             $script = "& {`n$probeScript`n} -ConfigurationBase64 '$encoded'"
@@ -183,15 +175,9 @@ try {
         $evidence.effective_routes = @(
             foreach ($probe in $manifest.probes.PSObject.Properties) {
                 $table = Invoke-LabAzJson -Arguments @('network', 'nic', 'show-effective-route-table', '--ids', $probe.Value.nic_id, '--subscription', $manifest.subscription_id)
-                if ($probe.Value.region -ne 'onprem') {
-                    $inspection = $manifest.inspection.($probe.Value.region)
-                    foreach ($prefix in $inspection.remote_prefixes) {
-                        $matching = @($table.value | Where-Object {
-                            $_.state -eq 'Active' -and $_.source -eq 'User' -and $_.nextHopType -eq 'VirtualAppliance' -and
-                            $prefix -in @($_.addressPrefix) -and $inspection.firewall_ip -in @($_.nextHopIpAddress)
-                        })
-                        if ($matching.Count -eq 0) { throw "Probe $($probe.Name) has no active inspection UDR for $prefix." }
-                    }
+                $inspection = $manifest.inspection.($probe.Value.region)
+                if ($probe.Value.region -ne 'onprem' -or $null -ne $inspection) {
+                    Assert-LabInspectionRoutes -ProbeName $probe.Name -Routes @($table.value) -Inspection $inspection
                 }
                 [pscustomobject]@{ probe = $probe.Name; routes = $table.value }
             }

@@ -69,6 +69,15 @@ override_resource {
 }
 
 override_resource {
+  target          = azurerm_firewall.additional_network[0]
+  override_during = plan
+  values = {
+    id               = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/azureFirewalls/Onprem-AFW-001"
+    ip_configuration = { private_ip_address = "10.100.0.68" }
+  }
+}
+
+override_resource {
   target          = azurerm_route_server.regional["eastus2"]
   override_during = plan
   values = {
@@ -235,6 +244,93 @@ run "inspection_covers_more_specific_remote_routes" {
   }
 }
 
+run "onprem_inspection_is_symmetric_and_scoped" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_subnet.additional_gateway
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-HUB-001/subnets/GatewaySubnet"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_subnet.additional_spoke_workload
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-Spoke-1/subnets/WorkloadSubnet"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_subnet.additional_extra_spoke_workload["spoke_2"]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-Spoke-2/subnets/WorkloadSubnet"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_route_table.additional_gateway[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/routeTables/Onprem-VN-HUB-001-hybrid-rt"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_route_table.additional_spoke[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/routeTables/Onprem-VN-Spoke-1-hybrid-rt"
+    }
+  }
+
+  assert {
+    condition = (
+      azurerm_route_table.additional_spoke[0].bgp_route_propagation_enabled &&
+      toset([for route in azurerm_route_table.additional_spoke[0].route : route.address_prefix]) ==
+      setunion(
+        toset([for region in var.regions : region.region_address_space]),
+        toset([for region in var.regions : region.hub.address_space]),
+        toset([for spoke in local.spoke_networks : spoke.address_space])
+      ) &&
+      alltrue([
+        for route in azurerm_route_table.additional_spoke[0].route :
+        route.next_hop_type == "VirtualAppliance" &&
+        route.next_hop_in_ip_address == "10.100.0.68"
+      ]) &&
+      azurerm_route_table.additional_gateway[0].bgp_route_propagation_enabled &&
+      toset([for route in azurerm_route_table.additional_gateway[0].route : route.address_prefix]) ==
+      toset(["10.100.20.0/24", "10.150.0.0/16"]) &&
+      alltrue([
+        for route in azurerm_route_table.additional_gateway[0].route :
+        route.next_hop_type == "VirtualAppliance" && route.next_hop_in_ip_address == "10.100.0.68"
+      ])
+    )
+    error_message = "Azure summary/hub/spoke UDRs and an exact on-premises spoke return UDR must use the same on-premises firewall, retain BGP, and omit Internet/default or gateway-control routes."
+  }
+
+  assert {
+    condition = (
+      azurerm_subnet_route_table_association.additional_spoke[0].subnet_id == azurerm_subnet.additional_spoke_workload.id &&
+      azurerm_subnet_route_table_association.additional_spoke[0].route_table_id == azurerm_route_table.additional_spoke[0].id &&
+      azurerm_subnet_route_table_association.additional_extra_spoke["spoke_2"].subnet_id == azurerm_subnet.additional_extra_spoke_workload["spoke_2"].id &&
+      azurerm_subnet_route_table_association.additional_extra_spoke["spoke_2"].route_table_id == azurerm_route_table.additional_spoke[0].id &&
+      azurerm_subnet_route_table_association.additional_gateway[0].subnet_id == azurerm_subnet.additional_gateway.id &&
+      azurerm_subnet_route_table_association.additional_gateway[0].route_table_id == azurerm_route_table.additional_gateway[0].id &&
+      output.additional_network.firewall_private_ip == "10.100.0.68" &&
+      output.additional_network.firewall_id == azurerm_firewall.additional_network[0].id &&
+      output.validation_manifest.inspection.onprem.firewall_ip == "10.100.0.68" &&
+      toset(output.validation_manifest.inspection.onprem.remote_prefixes) ==
+      toset([for route in azurerm_route_table.additional_spoke[0].route : route.address_prefix]) &&
+      local.diagnostic_targets["firewall-onprem"] == azurerm_firewall.additional_network[0].id
+    )
+    error_message = "Hybrid UDRs must be associated with the workload and GatewaySubnet, with on-premises firewall outputs, live validation expectations and diagnostics."
+  }
+}
+
 run "validation_vms_can_be_disabled" {
   command = plan
 
@@ -260,11 +356,11 @@ run "windows_probes_are_private_and_cover_every_spoke" {
     condition = (
       var.validation_vms_enabled &&
       toset(keys(azurerm_windows_virtual_machine.probe)) ==
-      setunion(toset(keys(azurerm_virtual_network.spoke)), toset(["onprem"])) &&
-      length(azurerm_windows_virtual_machine.probe) == 7 &&
-      length(azurerm_network_interface.probe) == 7 &&
-      length(azurerm_network_security_group.probe) == 7 &&
-      length(azurerm_virtual_machine_extension.probe) == 7 &&
+      setunion(toset(keys(azurerm_virtual_network.spoke)), toset(["onprem", "onprem-spoke_2"])) &&
+      length(azurerm_windows_virtual_machine.probe) == 8 &&
+      length(azurerm_network_interface.probe) == 8 &&
+      length(azurerm_network_security_group.probe) == 8 &&
+      length(azurerm_virtual_machine_extension.probe) == 8 &&
       alltrue([
         for extension in azurerm_virtual_machine_extension.probe :
         length(jsondecode(extension.settings).commandToExecute) < 8191
@@ -273,7 +369,11 @@ run "windows_probes_are_private_and_cover_every_spoke" {
         for key, vm in azurerm_windows_virtual_machine.probe :
         vm.source_image_reference[0].publisher == "MicrosoftWindowsServer" &&
         vm.source_image_reference[0].offer == "WindowsServer" &&
-        vm.source_image_reference[0].sku == "2022-datacenter-azure-edition"
+        vm.source_image_reference[0].sku == "2022-datacenter-azure-edition" &&
+        vm.size == var.validation_vm_size &&
+        vm.secure_boot_enabled && vm.vtpm_enabled &&
+        vm.disk_controller_type == "NVMe" &&
+        vm.os_disk[0].storage_account_type == "StandardSSD_LRS"
       ])
     )
     error_message = "The configured design must create one Windows Server probe in every regional and on-premises spoke."
@@ -296,10 +396,32 @@ run "windows_probes_are_private_and_cover_every_spoke" {
       toset(one([for rule in nsg.security_rule : rule.source_address_prefixes if rule.name == "BastionRdp"])) ==
       toset(concat(
         [for region in var.regions : region.hub.subnets["AzureBastionSubnet"]],
-        key == "onprem" && var.additional_network.bastion != null ? [var.additional_network.bastion.subnet_prefix] : []
+        local.probe_definitions[key].region == "onprem" && var.additional_network.bastion != null ? [var.additional_network.bastion.subnet_prefix] : []
       ))
     ])
-    error_message = "Only the on-premises Windows VM may add RDP access from the new on-premises Bastion subnet; existing regional Bastion access must remain unchanged."
+    error_message = "Both on-premises VMs must permit their hub's Bastion subnet; regional Bastion access must remain unchanged."
+  }
+
+  assert {
+    condition = (
+      azurerm_network_interface.probe["onprem-spoke_2"].ip_configuration[0].private_ip_address == "10.150.0.10" &&
+      azurerm_windows_virtual_machine.probe["onprem-spoke_2"].name == "probe-onprem-spoke-2" &&
+      azurerm_windows_virtual_machine.probe["onprem-spoke_2"].resource_group_name == azurerm_resource_group.additional_network.name &&
+      output.validation_manifest.schema_version == 2 &&
+      toset(output.validation_manifest.onprem_spoke_prefixes) == toset(["10.100.20.0/24", "10.150.0.0/16"]) &&
+      output.validation_manifest.probes["onprem-spoke_2"].private_ip == "10.150.0.10" &&
+      output.validation_manifest.probes["onprem-spoke_2"].region == "onprem" &&
+      alltrue([
+        for key, nsg in azurerm_network_security_group.probe :
+        toset(one([for rule in nsg.security_rule : rule.source_address_prefixes if rule.name == "PrivateValidationHttp"])) ==
+        toset([
+          for source_key, source in local.probe_definitions : source.address_space
+          if local.probe_definitions[key].region != "onprem" || source.region != "onprem" || source_key == key
+        ]) &&
+        one([for rule in nsg.security_rule : rule.access if rule.name == "DenyOtherInbound"]) == "Deny"
+      ])
+    )
+    error_message = "The second on-premises VM must use 10.150.0.10 and join the validation manifest; both on-premises NSGs must exclude the other on-premises spoke from HTTP access and deny other inbound traffic."
   }
 }
 

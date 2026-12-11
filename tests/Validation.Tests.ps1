@@ -131,6 +131,76 @@ Describe 'Private data-plane evidence' {
     }
 }
 
+Describe 'Isolated on-premises probe targets' {
+    $probes = [pscustomobject]@{
+        onprem = [pscustomobject]@{ region = 'onprem'; private_ip = '10.100.20.10' }
+        'onprem-spoke_2' = [pscustomobject]@{ region = 'onprem'; private_ip = '10.150.0.10' }
+        'eastus2-spoke_1' = [pscustomobject]@{ region = 'eastus2'; private_ip = '10.36.20.10' }
+        'centralus-spoke_1' = [pscustomobject]@{ region = 'centralus'; private_ip = '10.37.20.10' }
+    }
+
+    It 'expects isolation between on-premises spokes while retaining Azure reachability' {
+        foreach ($source in @('onprem', 'onprem-spoke_2')) {
+            $targets = @(Get-LabProbeTargets -SourceKey $source -Probes $probes -Scenario 'baseline')
+            @($targets | Where-Object { $_.key -eq $source }).Count | Should Be 0
+            @($targets | Where-Object { $_.region -eq 'onprem' }).Count | Should Be 1
+            ($targets | Where-Object { $_.region -eq 'onprem' }).expect_reachable | Should Be $false
+            @($targets | Where-Object { $_.region -ne 'onprem' -and -not $_.expect_reachable }).Count | Should Be 0
+        }
+    }
+
+    It 'allows Azure probes to target both on-premises VMs in the baseline' {
+        $targets = @(Get-LabProbeTargets -SourceKey 'eastus2-spoke_1' -Probes $probes -Scenario 'baseline')
+        @($targets | Where-Object { $_.region -eq 'onprem' }).Count | Should Be 2
+        @($targets | Where-Object { -not $_.expect_reachable }).Count | Should Be 0
+        ($targets | Where-Object { $_.key -eq 'onprem-spoke_2' }).private_ip | Should Be '10.150.0.10'
+    }
+
+    It 'preserves isolation and the hybrid negative control when both circuits are down' {
+        $onpremTargets = @(Get-LabProbeTargets -SourceKey 'onprem-spoke_2' -Probes $probes -Scenario 'both-circuits-down')
+        @($onpremTargets | Where-Object { $_.expect_reachable }).Count | Should Be 0
+        $azureTargets = @(Get-LabProbeTargets -SourceKey 'eastus2-spoke_1' -Probes $probes -Scenario 'both-circuits-down')
+        @($azureTargets | Where-Object { $_.region -eq 'onprem' -and $_.expect_reachable }).Count | Should Be 0
+        ($azureTargets | Where-Object { $_.region -eq 'centralus' }).expect_reachable | Should Be $true
+    }
+}
+
+Describe 'On-premises firewall inspection routes' {
+    $inspection = [pscustomobject]@{
+        firewall_ip = '10.100.0.68'
+        remote_prefixes = @('10.36.0.0/16', '10.36.20.0/24', '10.37.0.0/16')
+    }
+
+    It 'requires active UDRs to the on-premises firewall for every configured Azure prefix' {
+        $routes = @(
+            foreach ($prefix in $inspection.remote_prefixes) {
+                [pscustomobject]@{
+                    state = 'Active'; source = 'User'; nextHopType = 'VirtualAppliance'
+                    addressPrefix = @($prefix); nextHopIpAddress = @('10.100.0.68')
+                }
+            }
+        )
+        { Assert-LabInspectionRoutes -ProbeName 'onprem' -Routes $routes -Inspection $inspection } | Should Not Throw
+        $summaryOnly = @($routes | Where-Object { '10.36.20.0/24' -notin $_.addressPrefix })
+        { Assert-LabInspectionRoutes -ProbeName 'onprem' -Routes $summaryOnly -Inspection $inspection } | Should Throw
+    }
+
+    It 'rejects inactive routes or routes through a different firewall' {
+        $singlePrefix = [pscustomobject]@{ firewall_ip = '10.100.0.68'; remote_prefixes = @('10.36.0.0/16') }
+        foreach ($route in @(
+            [pscustomobject]@{ state = 'Invalid'; source = 'User'; nextHopType = 'VirtualAppliance'; addressPrefix = @('10.36.0.0/16'); nextHopIpAddress = @('10.100.0.68') },
+            [pscustomobject]@{ state = 'Active'; source = 'User'; nextHopType = 'VirtualAppliance'; addressPrefix = @('10.36.0.0/16'); nextHopIpAddress = @('10.36.0.68') }
+        )) {
+            { Assert-LabInspectionRoutes -ProbeName 'onprem' -Routes @($route) -Inspection $singlePrefix } | Should Throw
+        }
+    }
+
+    It 'rejects incomplete inspection configuration rather than skipping validation' {
+        { Assert-LabInspectionRoutes -ProbeName 'onprem' -Routes @() -Inspection ([pscustomobject]@{}) } | Should Throw
+        { Assert-LabInspectionRoutes -ProbeName 'onprem' -Routes @() -Inspection ([pscustomobject]@{ firewall_ip = '10.100.0.68' }) } | Should Throw
+    }
+}
+
 Describe 'Secure Terraform planning' {
     function terraform {
         param([string]$Command)

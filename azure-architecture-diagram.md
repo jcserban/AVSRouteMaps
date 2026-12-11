@@ -8,10 +8,13 @@ Route Server control-plane policy, not packet forwarding.
 flowchart LR
     subgraph Onprem["Simulated on-premises - East US 2 - separate resource group"]
         OnpremSpoke["10.100.20.0/24<br/>Windows Server 2022 - Standard_F1als_v7<br/>1 vCPU - 2 GiB - private 10.100.20.10"]
+        OnpremSpoke2["Onprem-VN-Spoke-2 - 10.150.0.0/16<br/>Windows Server 2022 - Standard_F1als_v7<br/>1 vCPU - 2 GiB - private 10.150.0.10"]
         OnpremVPN["Onprem-VNG-001<br/>Hub 10.100.0.0/22<br/>VpnGw1AZ active-standby<br/>ASN 65521"]
+        OnpremFW["Onprem-AFW-001<br/>Azure Firewall Standard<br/>AzureFirewallSubnet 10.100.0.64/26"]
         OnpremBastion["Onprem-Bastion-001<br/>Azure Bastion Basic<br/>AzureBastionSubnet 10.100.1.0/26"]
-        OnpremSpoke <-->|"own-hub gateway transit"| OnpremVPN
-        OnpremBastion -->|"private RDP over hub/spoke peering"| OnpremSpoke
+        OnpremSpoke & OnpremSpoke2 <-->|"regional summary/hub/spoke UDRs"| OnpremFW
+        OnpremFW <-->|"BGP outward; exact spoke UDRs on GatewaySubnet inward"| OnpremVPN
+        OnpremBastion -->|"private RDP over hub/spoke peering"| OnpremSpoke & OnpremSpoke2
     end
 
     subgraph SiteA["Circuit surrogate A - East US 2"]
@@ -72,26 +75,39 @@ flowchart LR
   the real on-premises gateway. No LNG uses regional ASN 65515.
 - Regional gateways retain their existing public IPs and change to ASN 65515.
   The two regional gateways are not directly BGP-peered with one another.
-- All seven hub/spoke pairs enable correctly directed gateway transit. Neither
+- All eight hub/spoke pairs enable correctly directed gateway transit. Neither
   transit site contains an NVA, Route Server, or workload VM.
 - Route Server maps apply only to six inbound spoke policy connections, never
   to VPN VNet-to-VNet links. No native gateway-summary fallback is configured.
   Summaries must be verified downstream; native spoke `/24` exports must not
   bypass policy. Route Server does not forward data or peer with the Firewalls.
 - East-west UDRs cover the remote `/16`, hub `/22`, and all remote spoke prefixes.
-  BGP propagation stays enabled. Hybrid traffic is not newly firewall-forced.
+  BGP propagation stays enabled.
   Existing broad inter-region Firewall policy is retained.
-- All seven spokes include a private Windows Server 2022 VM at `.10`, using
+- The on-premises hub adds an optional Standard firewall and Standard policy,
+  independent of the two regional Basic firewalls. Both on-premises spokes send
+  both regional summaries and their hub/spoke specifics through this firewall.
+  Exact on-premises spoke-prefix UDRs on GatewaySubnet make replies and
+  Azure-initiated connections symmetric. Both initiation directions are
+  allowed only between either on-premises spoke and regional ranges.
+  No Internet/default, hub-control, or Bastion route is added; the firewall
+  subnet retains its BGP gateway routes. Hybrid flows bypass regional firewalls.
+- The second on-premises spoke is `Onprem-VN-Spoke-2`, with a full
+  `10.150.0.0/16` workload subnet and VM at `10.150.0.10`. The two on-premises
+  spokes have no direct peering or firewall inter-spoke allow rule; NSGs and
+  Windows HTTP rules exclude the other on-premises spoke. Validation expects
+  those two directed probes to fail, including during the baseline.
+- All eight spokes include a private Windows Server 2022 VM at host address 10, using
   `Standard_F1als_v7` (1 vCPU, 2 GiB) in both regions. These are identity-bearing
   TCP/8080 endpoints with Trusted Launch, NVMe OS disks, sensitive
   administrator-password input, and no public IP or IP forwarding. They are
   enabled by default; `validation_vms_enabled = false` opts out.
 - The original regional Bastion services and hub subnet layout are retained
   but omitted above for clarity. Gateway, Route Server, and Firewall diagnostics
-  go to an optional lab Log Analytics workspace.
+  (including the new on-premises firewall) go to an optional lab Log Analytics workspace.
 - The on-premises hub adds its own optional Basic Bastion with a Standard static
-  public IP and dedicated `10.100.1.0/26` subnet. Only the on-premises VM's NSG
-  gains RDP access from this subnet; no VPN or routing changes are required.
+  public IP and dedicated `10.100.1.0/26` subnet. Both on-premises VM NSGs
+  permit RDP from this subnet; regional NSG Bastion rules remain unchanged.
 - The on-premises gateway/location remain a shared dependency. Transit-site
   isolation is not an entire Azure-region outage or an ExpressRoute SLA test.
 

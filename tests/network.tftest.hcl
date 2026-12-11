@@ -15,6 +15,22 @@ variables {
 run "networks_with_gateway_transit" {
   command = plan
 
+  override_resource {
+    target          = azurerm_virtual_network.additional_hub
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-HUB-001"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_virtual_network.additional_extra_spoke["spoke_2"]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-Spoke-2"
+    }
+  }
+
   assert {
     condition = (
       length(azurerm_virtual_network.hub) == 2 &&
@@ -31,10 +47,28 @@ run "networks_with_gateway_transit" {
   }
 
   assert {
+    condition = (
+      length(azurerm_virtual_network.additional_extra_spoke) == 1 &&
+      azurerm_virtual_network.additional_extra_spoke["spoke_2"].name == "Onprem-VN-Spoke-2" &&
+      toset(azurerm_virtual_network.additional_extra_spoke["spoke_2"].address_space) == toset(["10.150.0.0/16"]) &&
+      azurerm_virtual_network.additional_extra_spoke["spoke_2"].location == var.additional_network.location &&
+      azurerm_virtual_network.additional_extra_spoke["spoke_2"].resource_group_name == azurerm_resource_group.additional_network.name &&
+      azurerm_subnet.additional_extra_spoke_workload["spoke_2"].virtual_network_name == "Onprem-VN-Spoke-2" &&
+      azurerm_subnet.additional_extra_spoke_workload["spoke_2"].name == var.workload_subnet_name &&
+      azurerm_subnet.additional_extra_spoke_workload["spoke_2"].address_prefixes[0] == "10.150.0.0/16" &&
+      azurerm_virtual_network_peering.additional_hub_to_extra_spoke["spoke_2"].remote_virtual_network_id == azurerm_virtual_network.additional_extra_spoke["spoke_2"].id &&
+      azurerm_virtual_network_peering.additional_extra_spoke_to_hub["spoke_2"].remote_virtual_network_id == azurerm_virtual_network.additional_hub.id &&
+      toset(keys(output.additional_network.spoke_vnet_ids)) == toset(["onprem", "onprem-spoke_2"])
+    )
+    error_message = "Onprem-VN-Spoke-2 must use 10.150.0.0/16 in the existing on-premises resource group, with its own workload subnet and bidirectional hub peering."
+  }
+
+  assert {
     condition = alltrue([
       for peering in concat(
         values(azurerm_virtual_network_peering.hub_to_spoke),
-        [azurerm_virtual_network_peering.additional_hub_to_spoke]
+        [azurerm_virtual_network_peering.additional_hub_to_spoke],
+        values(azurerm_virtual_network_peering.additional_hub_to_extra_spoke)
       ) :
       peering.allow_virtual_network_access &&
       peering.allow_forwarded_traffic &&
@@ -48,7 +82,8 @@ run "networks_with_gateway_transit" {
     condition = alltrue([
       for peering in concat(
         values(azurerm_virtual_network_peering.spoke_to_hub),
-        [azurerm_virtual_network_peering.additional_spoke_to_hub]
+        [azurerm_virtual_network_peering.additional_spoke_to_hub],
+        values(azurerm_virtual_network_peering.additional_extra_spoke_to_hub)
       ) :
       peering.allow_virtual_network_access &&
       peering.allow_forwarded_traffic &&
@@ -384,7 +419,79 @@ run "onprem_bastion_uses_its_own_hub_and_public_ip" {
   }
 }
 
-run "onprem_bastion_can_be_omitted" {
+run "onprem_standard_firewall_and_hybrid_policy" {
+  command = plan
+
+  override_resource {
+    target          = azurerm_subnet.additional_firewall[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworks/Onprem-VN-HUB-001/subnets/AzureFirewallSubnet"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_public_ip.additional_firewall[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/publicIPAddresses/Onprem-AFW-PIP-001"
+    }
+  }
+
+  override_resource {
+    target          = azurerm_firewall_policy.additional_network[0]
+    override_during = plan
+    values = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/firewallPolicies/Onprem-AFW-001-policy"
+    }
+  }
+
+  assert {
+    condition = (
+      length(azurerm_firewall.additional_network) == 1 &&
+      azurerm_firewall.additional_network[0].name == var.additional_network.firewall.name &&
+      azurerm_firewall.additional_network[0].resource_group_name == azurerm_resource_group.additional_network.name &&
+      azurerm_firewall.additional_network[0].location == var.additional_network.location &&
+      azurerm_firewall.additional_network[0].sku_name == "AZFW_VNet" &&
+      azurerm_firewall.additional_network[0].sku_tier == "Standard" &&
+      azurerm_firewall.additional_network[0].firewall_policy_id == azurerm_firewall_policy.additional_network[0].id &&
+      azurerm_firewall_policy.additional_network[0].sku == "Standard" &&
+      azurerm_firewall.additional_network[0].ip_configuration[0].subnet_id == azurerm_subnet.additional_firewall[0].id &&
+      azurerm_firewall.additional_network[0].ip_configuration[0].public_ip_address_id == azurerm_public_ip.additional_firewall[0].id &&
+      length(azurerm_firewall.additional_network[0].management_ip_configuration) == 0 &&
+      azurerm_subnet.additional_firewall[0].name == "AzureFirewallSubnet" &&
+      azurerm_subnet.additional_firewall[0].virtual_network_name == azurerm_virtual_network.additional_hub.name &&
+      azurerm_subnet.additional_firewall[0].address_prefixes[0] == var.additional_network.firewall.subnet_prefix &&
+      azurerm_public_ip.additional_firewall[0].sku == "Standard" &&
+      azurerm_public_ip.additional_firewall[0].allocation_method == "Static" &&
+      alltrue([for firewall in azurerm_firewall.regional : firewall.sku_tier == var.firewall_sku_tier])
+    )
+    error_message = "The on-premises hub must have its own Standard firewall and policy, dedicated subnet and static public IP, without a Basic management configuration or regional tier changes."
+  }
+
+  assert {
+    condition = (
+      azurerm_firewall_policy_rule_collection_group.additional_network[0].firewall_policy_id == azurerm_firewall_policy.additional_network[0].id &&
+      one(azurerm_firewall_policy_rule_collection_group.additional_network[0].network_rule_collection).action == "Allow" &&
+      length(one(azurerm_firewall_policy_rule_collection_group.additional_network[0].network_rule_collection).rule) == 2 &&
+      alltrue([
+        for rule in one(azurerm_firewall_policy_rule_collection_group.additional_network[0].network_rule_collection).rule :
+        toset(rule.protocols) == toset(["Any"]) &&
+        toset(rule.destination_ports) == toset(["*"]) &&
+        (rule.name == "allow-onprem-to-azure" ? (
+          toset(rule.source_addresses) == toset(local.onprem_spoke_prefixes) &&
+          toset(rule.destination_addresses) == toset([for region in var.regions : region.region_address_space])
+          ) : rule.name == "allow-azure-to-onprem" && (
+          toset(rule.source_addresses) == toset([for region in var.regions : region.region_address_space]) &&
+          toset(rule.destination_addresses) == toset(local.onprem_spoke_prefixes)
+        ))
+      ])
+    )
+    error_message = "Hybrid policy must permit initiation from either side only between both on-premises spokes and the configured regional ranges, without inter-spoke rules."
+  }
+}
+
+run "onprem_optional_services_can_be_omitted" {
   command = plan
 
   variables {
@@ -410,10 +517,208 @@ run "onprem_bastion_can_be_omitted" {
     condition = (
       length(azurerm_bastion_host.additional_network) == 0 &&
       length(azurerm_public_ip.additional_bastion) == 0 &&
-      length(azurerm_subnet.additional_bastion) == 0
+      length(azurerm_subnet.additional_bastion) == 0 &&
+      length(azurerm_firewall.additional_network) == 0 &&
+      length(azurerm_firewall_policy.additional_network) == 0 &&
+      length(azurerm_firewall_policy_rule_collection_group.additional_network) == 0 &&
+      length(azurerm_public_ip.additional_firewall) == 0 &&
+      length(azurerm_subnet.additional_firewall) == 0 &&
+      length(azurerm_route_table.additional_spoke) == 0 &&
+      length(azurerm_route_table.additional_gateway) == 0 &&
+      length(azurerm_subnet_route_table_association.additional_spoke) == 0 &&
+      length(azurerm_subnet_route_table_association.additional_gateway) == 0 &&
+      length(azurerm_virtual_network.additional_extra_spoke) == 0 &&
+      length(azurerm_subnet.additional_extra_spoke_workload) == 0 &&
+      length(azurerm_virtual_network_peering.additional_hub_to_extra_spoke) == 0 &&
+      length(azurerm_virtual_network_peering.additional_extra_spoke_to_hub) == 0 &&
+      length(azurerm_subnet_route_table_association.additional_extra_spoke) == 0 &&
+      output.additional_network.firewall_id == null &&
+      !contains(keys(output.validation_manifest.inspection), "onprem") &&
+      !contains(keys(local.diagnostic_targets), "firewall-onprem")
     )
-    error_message = "Omitting additional_network.bastion must preserve a network without on-premises Bastion resources."
+    error_message = "Omitting optional Bastion and Firewall objects must omit those services, hybrid UDRs, diagnostics and inspection expectations."
   }
+}
+
+run "reject_extra_onprem_spoke_overlap" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      extra_spokes = {
+        spoke_2 = { name = "Onprem-VN-Spoke-2", address_space = "10.100.20.0/24" }
+      }
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+    }
+  }
+
+  expect_failures = [terraform_data.address_plan]
+}
+
+run "reject_extra_onprem_spoke_without_vm_host_address" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      extra_spokes = {
+        spoke_2 = { name = "Onprem-VN-Spoke-2", address_space = "10.150.0.0/29" }
+      }
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+    }
+  }
+
+  expect_failures = [var.additional_network]
+}
+
+run "reject_undersized_onprem_firewall_subnet" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+      firewall = {
+        name           = "Onprem-AFW-001"
+        public_ip_name = "Onprem-AFW-PIP-001"
+        subnet_prefix  = "10.100.0.64/27"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_network]
+}
+
+run "reject_onprem_firewall_gateway_overlap" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+      firewall = {
+        name           = "Onprem-AFW-001"
+        public_ip_name = "Onprem-AFW-PIP-001"
+        subnet_prefix  = "10.100.0.128/26"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_network]
+}
+
+run "reject_onprem_firewall_bastion_overlap" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+      firewall = {
+        name           = "Onprem-AFW-001"
+        public_ip_name = "Onprem-AFW-PIP-001"
+        subnet_prefix  = "10.100.1.0/26"
+      }
+      bastion = {
+        name           = "Onprem-Bastion-001"
+        public_ip_name = "Onprem-Bastion-PIP-001"
+        subnet_prefix  = "10.100.1.0/26"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_network]
+}
+
+run "reject_onprem_firewall_outside_hub" {
+  command = plan
+
+  variables {
+    additional_network = {
+      resource_group_name   = "Onprem-RG-001"
+      location              = "eastus2"
+      public_ip_name        = "Onprem-VPN-PIP-001"
+      hub_name              = "Onprem-VN-HUB-001"
+      hub_address_space     = "10.100.0.0/22"
+      gateway_subnet_prefix = "10.100.0.128/27"
+      spoke_name            = "Onprem-VN-Spoke-1"
+      spoke_address_space   = "10.100.20.0/24"
+      vpn_gateway = {
+        name         = "Onprem-VNG-001"
+        sku          = "VpnGw1AZ"
+        bgp_settings = { asn = 65521 }
+      }
+      local_network_gateway = { name = "OnPremLocalGateway-001" }
+      firewall = {
+        name           = "Onprem-AFW-001"
+        public_ip_name = "Onprem-AFW-PIP-001"
+        subnet_prefix  = "10.101.0.0/26"
+      }
+    }
+  }
+
+  expect_failures = [var.additional_network]
 }
 
 run "reject_undersized_onprem_bastion_subnet" {
@@ -509,4 +814,61 @@ run "reject_shared_resource_group" {
   }
 
   expect_failures = [azurerm_resource_group.additional_network]
+}
+
+run "create_mock_public_ips" {
+  command = apply
+
+  plan_options {
+    target = [
+      azurerm_public_ip.firewall,
+      azurerm_public_ip.firewall_management,
+      azurerm_public_ip.additional_firewall,
+      azurerm_public_ip.bastion,
+      azurerm_public_ip.additional_bastion,
+      azurerm_public_ip.vpn,
+      azurerm_public_ip.route_server,
+      azurerm_public_ip.additional_network,
+      azurerm_public_ip.circuit
+    ]
+  }
+}
+
+run "all_public_ips_allow_replacement_and_deletion" {
+  command = apply
+
+  plan_options {
+    target = [
+      azurerm_public_ip.firewall,
+      azurerm_public_ip.firewall_management,
+      azurerm_public_ip.additional_firewall,
+      azurerm_public_ip.bastion,
+      azurerm_public_ip.additional_bastion,
+      azurerm_public_ip.vpn,
+      azurerm_public_ip.route_server,
+      azurerm_public_ip.additional_network,
+      azurerm_public_ip.circuit
+    ]
+    replace = [
+      azurerm_public_ip.firewall["eastus2"],
+      azurerm_public_ip.firewall["centralus"],
+      azurerm_public_ip.firewall_management["eastus2"],
+      azurerm_public_ip.firewall_management["centralus"],
+      azurerm_public_ip.additional_firewall[0],
+      azurerm_public_ip.bastion["eastus2"],
+      azurerm_public_ip.bastion["centralus"],
+      azurerm_public_ip.additional_bastion[0],
+      azurerm_public_ip.vpn["eastus2.0"],
+      azurerm_public_ip.vpn["eastus2.1"],
+      azurerm_public_ip.vpn["centralus.0"],
+      azurerm_public_ip.vpn["centralus.1"],
+      azurerm_public_ip.route_server["eastus2"],
+      azurerm_public_ip.route_server["centralus"],
+      azurerm_public_ip.additional_network,
+      azurerm_public_ip.circuit["a.0"],
+      azurerm_public_ip.circuit["a.1"],
+      azurerm_public_ip.circuit["b.0"],
+      azurerm_public_ip.circuit["b.1"]
+    ]
+  }
 }

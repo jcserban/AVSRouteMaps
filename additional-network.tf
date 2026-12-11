@@ -1,3 +1,20 @@
+locals {
+  onprem_spoke_prefixes = concat(
+    [var.additional_network.spoke_address_space],
+    [for spoke in var.additional_network.extra_spokes : spoke.address_space]
+  )
+
+  onprem_azure_destination_prefixes = merge([
+    for region_key, region in var.regions : merge(
+      {
+        "${region_key}-summary" = region.region_address_space
+        "${region_key}-hub"     = region.hub.address_space
+      },
+      { for spoke_key, spoke in region.spokes : "${region_key}-${spoke_key}" => spoke.address_space }
+    )
+  ]...)
+}
+
 resource "azurerm_resource_group" "additional_network" {
   name     = var.additional_network.resource_group_name
   location = var.additional_network.location
@@ -143,6 +160,149 @@ resource "azurerm_subnet" "additional_gateway" {
   address_prefixes     = [var.additional_network.gateway_subnet_prefix]
 }
 
+resource "azurerm_subnet" "additional_firewall" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name                 = "AzureFirewallSubnet"
+  resource_group_name  = azurerm_resource_group.additional_network.name
+  virtual_network_name = azurerm_virtual_network.additional_hub.name
+  address_prefixes     = [var.additional_network.firewall.subnet_prefix]
+}
+
+resource "azurerm_public_ip" "additional_firewall" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name                = var.additional_network.firewall.public_ip_name
+  location            = var.additional_network.location
+  resource_group_name = azurerm_resource_group.additional_network.name
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  ip_version          = "IPv4"
+  tags                = var.tags
+}
+
+resource "azurerm_firewall_policy" "additional_network" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name                = "${var.additional_network.firewall.name}-policy"
+  location            = var.additional_network.location
+  resource_group_name = azurerm_resource_group.additional_network.name
+  sku                 = "Standard"
+  tags                = var.tags
+}
+
+resource "azurerm_firewall" "additional_network" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name                = var.additional_network.firewall.name
+  location            = var.additional_network.location
+  resource_group_name = azurerm_resource_group.additional_network.name
+  sku_name            = "AZFW_VNet"
+  sku_tier            = "Standard"
+  firewall_policy_id  = azurerm_firewall_policy.additional_network[0].id
+  tags                = var.tags
+
+  ip_configuration {
+    name                 = "firewall-ip-configuration"
+    subnet_id            = azurerm_subnet.additional_firewall[0].id
+    public_ip_address_id = azurerm_public_ip.additional_firewall[0].id
+  }
+}
+
+resource "azurerm_firewall_policy_rule_collection_group" "additional_network" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name               = "hybrid-traffic"
+  firewall_policy_id = azurerm_firewall_policy.additional_network[0].id
+  priority           = 200
+
+  network_rule_collection {
+    name     = "allow-hybrid"
+    action   = "Allow"
+    priority = 200
+
+    rule {
+      name                  = "allow-onprem-to-azure"
+      protocols             = ["Any"]
+      source_addresses      = local.onprem_spoke_prefixes
+      destination_addresses = [for region in var.regions : region.region_address_space]
+      destination_ports     = ["*"]
+    }
+
+    rule {
+      name                  = "allow-azure-to-onprem"
+      protocols             = ["Any"]
+      source_addresses      = [for region in var.regions : region.region_address_space]
+      destination_addresses = local.onprem_spoke_prefixes
+      destination_ports     = ["*"]
+    }
+  }
+}
+
+resource "azurerm_route_table" "additional_spoke" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name                          = "${var.additional_network.spoke_name}-hybrid-rt"
+  location                      = var.additional_network.location
+  resource_group_name           = azurerm_resource_group.additional_network.name
+  bgp_route_propagation_enabled = true
+  tags                          = var.tags
+
+  dynamic "route" {
+    for_each = local.onprem_azure_destination_prefixes
+
+    content {
+      name                   = "to-azure-${route.key}"
+      address_prefix         = route.value
+      next_hop_type          = "VirtualAppliance"
+      next_hop_in_ip_address = azurerm_firewall.additional_network[0].ip_configuration[0].private_ip_address
+    }
+  }
+}
+
+resource "azurerm_route_table" "additional_gateway" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  name                          = "${var.additional_network.hub_name}-hybrid-rt"
+  location                      = var.additional_network.location
+  resource_group_name           = azurerm_resource_group.additional_network.name
+  bgp_route_propagation_enabled = true
+  tags                          = var.tags
+
+  # Override exact peering routes so replies and Azure-initiated flows cannot bypass the firewall.
+  dynamic "route" {
+    for_each = merge(
+      { spoke = var.additional_network.spoke_address_space },
+      { for key, spoke in var.additional_network.extra_spokes : "extra-${key}" => spoke.address_space }
+    )
+
+    content {
+      name                   = "to-onprem-${route.key}"
+      address_prefix         = route.value
+      next_hop_type          = "VirtualAppliance"
+      next_hop_in_ip_address = azurerm_firewall.additional_network[0].ip_configuration[0].private_ip_address
+    }
+  }
+}
+
+resource "azurerm_subnet_route_table_association" "additional_spoke" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  subnet_id      = azurerm_subnet.additional_spoke_workload.id
+  route_table_id = azurerm_route_table.additional_spoke[0].id
+
+  depends_on = [azurerm_firewall_policy_rule_collection_group.additional_network]
+}
+
+resource "azurerm_subnet_route_table_association" "additional_gateway" {
+  count = var.additional_network.firewall == null ? 0 : 1
+
+  subnet_id      = azurerm_subnet.additional_gateway.id
+  route_table_id = azurerm_route_table.additional_gateway[0].id
+
+  depends_on = [azurerm_firewall_policy_rule_collection_group.additional_network]
+}
+
 resource "azurerm_subnet" "additional_bastion" {
   count = var.additional_network.bastion == null ? 0 : 1
 
@@ -225,4 +385,66 @@ resource "azurerm_virtual_network_peering" "additional_spoke_to_hub" {
     azurerm_virtual_network_gateway.additional_network,
     azurerm_virtual_network_peering.additional_hub_to_spoke
   ]
+}
+
+resource "azurerm_virtual_network" "additional_extra_spoke" {
+  for_each = var.additional_network.extra_spokes
+
+  name                = each.value.name
+  location            = var.additional_network.location
+  resource_group_name = azurerm_resource_group.additional_network.name
+  address_space       = [each.value.address_space]
+  tags                = var.tags
+}
+
+resource "azurerm_subnet" "additional_extra_spoke_workload" {
+  for_each = var.additional_network.extra_spokes
+
+  name                 = var.workload_subnet_name
+  resource_group_name  = azurerm_resource_group.additional_network.name
+  virtual_network_name = azurerm_virtual_network.additional_extra_spoke[each.key].name
+  address_prefixes     = [each.value.address_space]
+}
+
+resource "azurerm_virtual_network_peering" "additional_hub_to_extra_spoke" {
+  for_each = var.additional_network.extra_spokes
+
+  name                         = "${var.additional_network.hub_name}-to-${each.value.name}"
+  resource_group_name          = azurerm_resource_group.additional_network.name
+  virtual_network_name         = azurerm_virtual_network.additional_hub.name
+  remote_virtual_network_id    = azurerm_virtual_network.additional_extra_spoke[each.key].id
+  allow_virtual_network_access = true
+  allow_forwarded_traffic      = true
+  allow_gateway_transit        = true
+  use_remote_gateways          = false
+}
+
+resource "azurerm_virtual_network_peering" "additional_extra_spoke_to_hub" {
+  for_each = var.additional_network.extra_spokes
+
+  name                         = "${each.value.name}-to-${var.additional_network.hub_name}"
+  resource_group_name          = azurerm_resource_group.additional_network.name
+  virtual_network_name         = azurerm_virtual_network.additional_extra_spoke[each.key].name
+  remote_virtual_network_id    = azurerm_virtual_network.additional_hub.id
+  allow_virtual_network_access = true
+  allow_forwarded_traffic      = true
+  allow_gateway_transit        = false
+  use_remote_gateways          = true
+
+  depends_on = [
+    azurerm_virtual_network_gateway.additional_network,
+    azurerm_virtual_network_peering.additional_hub_to_extra_spoke
+  ]
+}
+
+resource "azurerm_subnet_route_table_association" "additional_extra_spoke" {
+  for_each = {
+    for key, spoke in var.additional_network.extra_spokes : key => spoke
+    if var.additional_network.firewall != null
+  }
+
+  subnet_id      = azurerm_subnet.additional_extra_spoke_workload[each.key].id
+  route_table_id = azurerm_route_table.additional_spoke[0].id
+
+  depends_on = [azurerm_firewall_policy_rule_collection_group.additional_network]
 }

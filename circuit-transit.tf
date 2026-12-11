@@ -21,7 +21,8 @@ locals {
     [for region in var.regions : region.hub.address_space],
     [for spoke in local.spoke_networks : spoke.address_space],
     [for site in var.circuit_sites : site.address_space],
-    [var.additional_network.hub_address_space, var.additional_network.spoke_address_space]
+    [var.additional_network.hub_address_space],
+    local.onprem_spoke_prefixes
   )
 }
 

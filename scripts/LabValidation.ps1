@@ -116,6 +116,48 @@ function Assert-LabScenario {
     }
 }
 
+function Get-LabProbeTargets {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceKey,
+        [Parameter(Mandatory = $true)][object]$Probes,
+        [Parameter(Mandatory = $true)][string]$Scenario
+    )
+
+    $source = $Probes.PSObject.Properties[$SourceKey]
+    if ($null -eq $source) {
+        throw "Unknown source probe: $SourceKey"
+    }
+    foreach ($destination in $Probes.PSObject.Properties) {
+        if ($destination.Name -eq $SourceKey) { continue }
+        $isolated = $source.Value.region -eq 'onprem' -and $destination.Value.region -eq 'onprem'
+        $hybrid = ($source.Value.region -eq 'onprem') -ne ($destination.Value.region -eq 'onprem')
+        [ordered]@{
+            key = $destination.Name; region = $destination.Value.region; private_ip = $destination.Value.private_ip
+            expect_reachable = -not ($isolated -or ($Scenario -eq 'both-circuits-down' -and $hybrid))
+        }
+    }
+}
+
+function Assert-LabInspectionRoutes {
+    param(
+        [Parameter(Mandatory = $true)][string]$ProbeName,
+        [Parameter(Mandatory = $true)][AllowEmptyCollection()][object[]]$Routes,
+        [Parameter(Mandatory = $true)][object]$Inspection
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Inspection.firewall_ip) -or
+        $null -eq $Inspection.remote_prefixes -or @($Inspection.remote_prefixes).Count -eq 0) {
+        throw "Probe $ProbeName has incomplete inspection configuration."
+    }
+    foreach ($prefix in $Inspection.remote_prefixes) {
+        $matching = @($Routes | Where-Object {
+            $_.state -eq 'Active' -and $_.source -eq 'User' -and $_.nextHopType -eq 'VirtualAppliance' -and
+            $prefix -in @($_.addressPrefix) -and $Inspection.firewall_ip -in @($_.nextHopIpAddress)
+        })
+        if ($matching.Count -eq 0) { throw "Probe $ProbeName has no active inspection UDR for $prefix." }
+    }
+}
+
 function Invoke-LabAzJson {
     param([Parameter(Mandatory = $true)][string[]]$Arguments)
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1700" viewBox="0 0 1800 1700" role="img" aria-labelledby="title description">
   <title id="title">AVSRouteMaps NVA-free maximum-resiliency VPN simulation</title>
-  <desc id="description">Desired configuration, not verified deployed state. Two managed active-active transit gateways represent circuits A and B. Four customer-facing tunnels connect the simulated on-premises gateway to their endpoints. Both transit gateways connect to both regional workload gateways. Regional Route Servers apply inbound spoke summaries, gateway transit is enabled, and all seven spokes include one private Windows Server 2022 VM using Standard_F1als_v7 with 1 vCPU and 2 GiB RAM. No NVAs are deployed. Live route summarization and failover must be verified.</desc>
+  <desc id="description">Desired configuration, not verified deployed state. Two managed active-active transit gateways represent circuits A and B. Four customer-facing tunnels connect the simulated on-premises gateway to their endpoints. Both transit gateways connect to both regional workload gateways. Regional Route Servers apply inbound spoke summaries, gateway transit is enabled, and all eight spokes include one private Windows Server 2022 VM using Standard_F1als_v7 with 1 vCPU and 2 GiB RAM. The second on-premises spoke is Onprem-VN-Spoke-2 at 10.150.0.0/16, with its private VM at 10.150.0.10. The two on-premises spokes are isolated from one another. An on-premises Standard Firewall inspects hybrid spoke traffic with symmetric UDRs and permits connections initiated from either side; regional Basic Firewalls retain east-west inspection. No NVAs are deployed. Live route summarization and failover must be verified.</desc>
   <defs>
     <linearGradient id="header" x1="0" x2="1" y1="0" y2="1">
       <stop offset="0" stop-color="#102a43"/>
@@ -47,8 +47,8 @@
   <rect width="1800" height="128" fill="url(#header)"/>
   <text x="54" y="52" class="headerTag">DESIRED CONFIGURATION | LIVE SUMMARY PILOT REQUIRED</text>
   <text x="54" y="91" class="title">AVSRouteMaps | NVA-Free Resiliency Lab</text>
-  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  5 hub/transit VNets  |  7 spokes</text>
-  <text x="1745" y="84" text-anchor="end" class="subtitle">Five managed VPN gateways  |  Seven private Windows Server VMs</text>
+  <text x="1745" y="55" text-anchor="end" class="subtitle">2 Azure regions  |  5 hub/transit VNets  |  8 spokes</text>
+  <text x="1745" y="84" text-anchor="end" class="subtitle">Five managed VPN gateways  |  Eight private Windows Server VMs</text>
 
   <!-- Regional panels -->
   <rect x="45" y="150" width="840" height="795" rx="14" class="region"/>
@@ -242,7 +242,7 @@
   <line x1="221" y1="1090" x2="251" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
   <line x1="409" y1="1090" x2="439" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
   <line x1="597" y1="1090" x2="627" y2="1090" class="linePurple" marker-end="url(#arrowPurple)"/>
-  <text x="70" y="1147" class="small">Remote /16, hub /22 and spoke /24 UDRs preserve inspection; hybrid VPN traffic is not firewall-forced.</text>
+  <text x="70" y="1147" class="small">Regional UDRs preserve east-west inspection; hybrid traffic uses the on-premises Standard Firewall.</text>
   <text x="70" y="1176" class="tiny" fill="#71308e">Policy is broad: all protocols and ports are allowed between 10.36.0.0/16 and 10.37.0.0/16.</text>
 
   <!-- External connectivity status -->
@@ -276,27 +276,30 @@
   <text x="1200" y="1336" class="small">Private Windows VMs are enabled; protect administrator passwords.</text>
   <text x="1200" y="1355" class="small">Protect Terraform state. All Azure resource charges apply.</text>
   <text x="70" y="1391" class="tiny muted">Illustrates resources and routing declared by this repository; review effective routes and a fresh Terraform plan before applying changes.</text>
-  <rect x="45" y="1425" width="1710" height="245" rx="12" class="card"/>
+  <rect x="45" y="1425" width="1710" height="260" rx="12" class="card"/>
   <rect x="45" y="1425" width="1710" height="44" rx="12" fill="#fff2d8"/>
-  <text x="70" y="1454" class="sectionTitle">SIMULATED ONPREMISES HUB AND SPOKE | SEPARATE RESOURCE GROUP</text>
+  <text x="70" y="1454" class="sectionTitle">SIMULATED ONPREMISES HUB AND TWO ISOLATED SPOKES | SEPARATE RESOURCE GROUP</text>
   <text x="70" y="1494" class="small mono">Onprem-RG-001 | same Terraform state</text>
 
-  <rect x="70" y="1510" width="360" height="84" rx="8" class="spoke"/>
-  <text x="90" y="1536" class="serviceTitle">Additional spoke | 10.100.20.0/24</text>
-  <text x="90" y="1558" class="small">WorkloadSubnet /24; Windows Server 2022</text>
-  <text x="90" y="1580" class="small">F1als_v7 | 10.100.20.10 | TCP/8080</text>
+  <rect x="70" y="1510" width="360" height="114" rx="8" class="spoke"/>
+  <text x="90" y="1536" class="serviceTitle">Two isolated on-premises spokes</text>
+  <text x="90" y="1558" class="small">Spoke 1 | 10.100.20.0/24 | VM 10.100.20.10</text>
+  <text x="90" y="1580" class="small">Spoke 2 | 10.150.0.0/16 | VM 10.150.0.10</text>
+  <text x="90" y="1602" class="tiny">Windows Server 2022 | F1als_v7 | one private VM each</text>
 
-  <rect x="530" y="1510" width="570" height="96" rx="8" class="hub"/>
+  <rect x="530" y="1510" width="570" height="114" rx="8" class="hub"/>
   <text x="550" y="1536" class="serviceTitle">Additional hub | 10.100.0.0/22</text>
   <text x="550" y="1558" class="small">Onprem-VNG-001 | VpnGw1AZ active-standby</text>
   <text x="550" y="1580" class="small">GatewaySubnet 10.100.0.128/27 | BGP ASN 65521</text>
   <text x="550" y="1598" class="tiny">Basic Bastion | Onprem-Bastion-001 | AzureBastionSubnet 10.100.1.0/26</text>
+  <text x="550" y="1615" class="tiny">Onprem-AFW-001 | Standard | AzureFirewallSubnet 10.100.0.64/26</text>
 
-  <rect x="1210" y="1510" width="515" height="84" rx="8" fill="#fff9ee" stroke="#e8d4a9"/>
+  <rect x="1210" y="1510" width="515" height="114" rx="8" fill="#fff9ee" stroke="#e8d4a9"/>
   <text x="1230" y="1536" class="serviceTitle">VPN links to transit circuits A and B</text>
   <text x="1230" y="1558" class="small">Each reaches BOTH existing workload regions</text>
   <text x="1230" y="1580" class="small">Old direct regional connections are replaced</text>
+  <text x="1230" y="1602" class="small">Symmetric inspection; either side may initiate</text>
   <line x1="430" y1="1552" x2="520" y2="1552" class="lineBlue" marker-end="url(#arrowBlue)"/>
-  <text x="70" y="1622" class="small">OnPremLocalGateway-001 represents the actual Onprem endpoint: hub 10.100.0.0/22, ASN 65521, public IP and BGP peer derived from the gateway.</text>
-  <text x="70" y="1647" class="tiny">Onprem remains active-standby in East US 2: a shared failure dependency, not full ExpressRoute physical diversity. No NVAs are deployed.</text>
+  <text x="70" y="1642" class="small">OnPremLocalGateway-001 represents the actual Onprem endpoint: hub 10.100.0.0/22, ASN 65521, public IP and BGP peer derived from the gateway.</text>
+  <text x="70" y="1667" class="tiny">Onprem remains active-standby in East US 2: a shared failure dependency, not full ExpressRoute physical diversity. No NVAs are deployed.</text>
 </svg>

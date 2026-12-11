@@ -180,7 +180,7 @@ variable "bastion_sku" {
 }
 
 variable "additional_network" {
-  description = "Simulated on-premises hub and spoke with a BGP VPN gateway, its public IP, a local network gateway, and optional Azure Bastion."
+  description = "Simulated on-premises hub and spokes with a BGP VPN gateway, its public IP, a local network gateway, optional Standard Firewall hybrid inspection, and optional Azure Bastion."
   type = object({
     resource_group_name   = string
     location              = string
@@ -190,6 +190,10 @@ variable "additional_network" {
     gateway_subnet_prefix = string
     spoke_name            = string
     spoke_address_space   = string
+    extra_spokes = optional(map(object({
+      name          = string
+      address_space = string
+    })), {})
     vpn_gateway = object({
       name = string
       sku  = string
@@ -200,6 +204,11 @@ variable "additional_network" {
     local_network_gateway = object({
       name = string
     })
+    firewall = optional(object({
+      name           = string
+      public_ip_name = string
+      subnet_prefix  = string
+    }))
     bastion = optional(object({
       name           = string
       public_ip_name = string
@@ -216,6 +225,44 @@ variable "additional_network" {
       ] : can(cidrnetmask(prefix))
     ])
     error_message = "Additional network address spaces and the gateway subnet must be valid IPv4 CIDR prefixes."
+  }
+
+  validation {
+    condition = try(alltrue([
+      for spoke in var.additional_network.extra_spokes :
+      can(cidrnetmask(spoke.address_space)) &&
+      tonumber(split("/", spoke.address_space)[1]) <= 28 &&
+      cidrhost(spoke.address_space, 0) == split("/", spoke.address_space)[0]
+    ]), false)
+    error_message = "Extra on-premises spokes require canonical IPv4 /28 or larger prefixes so host address 10 is available for the validation VM."
+  }
+
+  validation {
+    condition = length(toset(concat(
+      [var.additional_network.spoke_name],
+      [for spoke in var.additional_network.extra_spokes : spoke.name]
+    ))) == 1 + length(var.additional_network.extra_spokes)
+    error_message = "All on-premises spoke VNet names must be distinct."
+  }
+
+  validation {
+    condition = var.additional_network.firewall == null ? true : try(
+      can(cidrnetmask(var.additional_network.firewall.subnet_prefix)) &&
+      tonumber(split("/", var.additional_network.firewall.subnet_prefix)[1]) <= 26 &&
+      tonumber(split("/", var.additional_network.firewall.subnet_prefix)[1]) > tonumber(split("/", var.additional_network.hub_address_space)[1]) &&
+      cidrhost(var.additional_network.firewall.subnet_prefix, 0) == split("/", var.additional_network.firewall.subnet_prefix)[0] &&
+      cidrhost("${cidrhost(var.additional_network.firewall.subnet_prefix, 0)}/${split("/", var.additional_network.hub_address_space)[1]}", 0) == cidrhost(var.additional_network.hub_address_space, 0) &&
+      alltrue([
+        for prefix in concat(
+          [var.additional_network.gateway_subnet_prefix],
+          var.additional_network.bastion == null ? [] : [var.additional_network.bastion.subnet_prefix]
+        ) :
+        cidrhost("${cidrhost(var.additional_network.firewall.subnet_prefix, 0)}/${min(tonumber(split("/", var.additional_network.firewall.subnet_prefix)[1]), tonumber(split("/", prefix)[1]))}", 0) !=
+        cidrhost("${cidrhost(prefix, 0)}/${min(tonumber(split("/", var.additional_network.firewall.subnet_prefix)[1]), tonumber(split("/", prefix)[1]))}", 0)
+      ]),
+      false
+    )
+    error_message = "The on-premises Firewall subnet must be a canonical IPv4 /26 or larger inside the hub, without overlapping GatewaySubnet or AzureBastionSubnet."
   }
 
   validation {

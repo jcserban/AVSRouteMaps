@@ -10,6 +10,7 @@ locals {
     { for key, gateway in azurerm_virtual_network_gateway.circuit : "circuit-${key}" => gateway.id },
     { for key, server in azurerm_route_server.regional : "routeserver-${key}" => server.id },
     { for key, firewall in azurerm_firewall.regional : "firewall-${key}" => firewall.id },
+    { for firewall in azurerm_firewall.additional_network : "firewall-onprem" => firewall.id },
     { onprem = azurerm_virtual_network_gateway.additional_network.id }
   ) : {}
 }
