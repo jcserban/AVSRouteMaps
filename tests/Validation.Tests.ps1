@@ -39,45 +39,116 @@ Describe 'Route Server downstream summary gate' {
     }
 }
 
-Describe 'Fault verification' {
-    It 'accepts a verified single-tunnel outage and a separately verified entire-site outage' {
-        $connections = @(
-            foreach ($site in @('a', 'b')) {
-                foreach ($endpoint in @('0', '1')) {
-                    [pscustomobject]@{ key = "$site.$endpoint"; circuit = $site; kind = 'customer'; status = 'Connected' }
-                }
-                foreach ($region in @('eastus2', 'centralus')) {
-                    foreach ($direction in @('circuit', 'region')) {
-                        [pscustomobject]@{ key = "$direction-$site.$region"; circuit = $site; kind = 'backbone'; status = 'Connected' }
+Describe 'Direct VPN route evidence' {
+    $tokens = $null
+    $parseErrors = $null
+    $validationAst = [System.Management.Automation.Language.Parser]::ParseFile(
+        (Join-Path $scripts 'Test-Lab.ps1'), [ref]$tokens, [ref]$parseErrors)
+    $routeFunction = $validationAst.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-LabRouteEvidence'
+    }, $true)
+    . ([scriptblock]::Create($routeFunction.Extent.Text))
+
+    BeforeEach {
+        $script:Scenario = 'baseline'
+        $script:leakSpoke = $false
+        $script:omitOnpremPrefix = $false
+        $script:manifest = [pscustomobject]@{
+            subscription_id = 'test-subscription'
+            onprem_bgp_peer_ip = '10.100.0.132'
+            expected_summaries = @('10.36.0.0/16', '10.37.0.0/16')
+            spoke_prefixes = @('10.36.20.0/24', '10.37.20.0/24')
+            onprem_spoke_prefixes = @('10.100.20.0/24', '10.150.0.0/16')
+            learned_route_gateways = [pscustomobject]@{
+                onprem = [pscustomobject]@{ name = 'onprem'; resource_group_name = 'onprem-rg' }
+                eastus2 = [pscustomobject]@{ name = 'eastus2'; resource_group_name = 'regional-rg'; summary = '10.36.0.0/16' }
+                centralus = [pscustomobject]@{ name = 'centralus'; resource_group_name = 'regional-rg'; summary = '10.37.0.0/16' }
+            }
+        }
+        Mock Invoke-LabAzJson {
+            param($Arguments)
+            $gatewayName = $Arguments[[array]::IndexOf($Arguments, '--name') + 1]
+            $prefixes = @(
+                if ($gatewayName -eq 'onprem') {
+                    foreach ($region in @('eastus2', 'centralus')) {
+                        if (-not (Test-LabRegionLinkDown -Region $region -Scenario $script:Scenario)) {
+                            $script:manifest.learned_route_gateways.$region.summary
+                        }
                     }
+                    if ($script:leakSpoke) { '10.36.20.0/24' }
+                } elseif ($Arguments[2] -eq 'list-advertised-routes') {
+                    $script:manifest.learned_route_gateways.$gatewayName.summary
+                } elseif (-not (Test-LabRegionLinkDown -Region $gatewayName -Scenario $script:Scenario)) {
+                    '10.100.20.0/24'
+                    if (-not $script:omitOnpremPrefix) { '10.150.0.0/16' }
+                }
+            )
+            [pscustomobject]@{ value = @($prefixes | ForEach-Object { [pscustomobject]@{ network = $_ } }) }
+        }
+    }
+
+    It 'checks both on-premises summaries and each regional advertisement in baseline' {
+        @(Get-LabRouteEvidence).Count | Should Be 5
+        Assert-MockCalled Invoke-LabAzJson -Times 5 -Exactly -Scope It
+    }
+
+    It 'accepts withdrawal of only the disconnected region' {
+        foreach ($region in @('eastus2', 'centralus')) {
+            $script:Scenario = "$region-link-down"
+            @(Get-LabRouteEvidence).Count | Should Be 4
+        }
+    }
+
+    It 'accepts full hybrid withdrawal without querying disconnected advertisements' {
+        $script:Scenario = 'both-links-down'
+        @(Get-LabRouteEvidence).Count | Should Be 3
+        Assert-MockCalled Invoke-LabAzJson -Times 3 -Exactly -Scope It
+    }
+
+    It 'rejects spoke leakage at on-premises' {
+        $script:leakSpoke = $true
+        { Get-LabRouteEvidence } | Should Throw 'Leaked spoke route'
+    }
+
+    It 'requires both on-premises spoke routes at connected regional gateways' {
+        $script:omitOnpremPrefix = $true
+        { Get-LabRouteEvidence } | Should Throw 'unexpected on-premises route state'
+    }
+}
+
+Describe 'Fault verification' {
+    It 'accepts baseline and a verified regional-link outage' {
+        $connections = @(
+            foreach ($region in @('eastus2', 'centralus')) {
+                foreach ($direction in @('onprem', 'region')) {
+                    [pscustomobject]@{ key = "$direction-$region"; region = $region; status = 'Connected' }
                 }
             }
         )
-        ($connections | Where-Object { $_.key -eq 'a.0' }).status = 'NotConnected'
-        { Assert-LabScenario -Connections $connections -Scenario 'tunnel-a0-down' } | Should Not Throw
-        $connections | Where-Object { $_.circuit -eq 'a' } | ForEach-Object { $_.status = 'NotConnected' }
-        { Assert-LabScenario -Connections $connections -Scenario 'site-a-down' } | Should Not Throw
+        { Assert-LabScenario -Connections $connections -Scenario 'baseline' } | Should Not Throw
+        $connections | Where-Object { $_.region -eq 'eastus2' } | ForEach-Object { $_.status = 'NotConnected' }
+        { Assert-LabScenario -Connections $connections -Scenario 'eastus2-link-down' } | Should Not Throw
+        $connections | ForEach-Object { $_.status = 'NotConnected' }
+        { Assert-LabScenario -Connections $connections -Scenario 'both-links-down' } | Should Not Throw
     }
 
-    It 'rejects a circuit-down claim while one of its tunnels is still connected' {
+    It 'rejects an outage claim while either end is still connected' {
         $connections = @(
-            [pscustomobject]@{ key = 'a.0'; circuit = 'a'; kind = 'customer'; status = 'NotConnected' },
-            [pscustomobject]@{ key = 'a.1'; circuit = 'a'; kind = 'customer'; status = 'Connected' },
-            [pscustomobject]@{ key = 'b.0'; circuit = 'b'; kind = 'customer'; status = 'Connected' },
-            [pscustomobject]@{ key = 'b.1'; circuit = 'b'; kind = 'customer'; status = 'Connected' }
+            [pscustomobject]@{ key = 'onprem-eastus2'; region = 'eastus2'; status = 'NotConnected' },
+            [pscustomobject]@{ key = 'region-eastus2'; region = 'eastus2'; status = 'Connected' },
+            [pscustomobject]@{ key = 'onprem-centralus'; region = 'centralus'; status = 'Connected' },
+            [pscustomobject]@{ key = 'region-centralus'; region = 'centralus'; status = 'Connected' }
         )
-        { Assert-LabScenario -Connections $connections -Scenario 'circuit-a-down' } | Should Throw
+        { Assert-LabScenario -Connections $connections -Scenario 'eastus2-link-down' } | Should Throw
     }
 
-    It 'does not equate loss of customer tunnels with entire transit-site isolation' {
+    It 'rejects missing reciprocal connection evidence' {
         $connections = @(
-            [pscustomobject]@{ key = 'a.0'; circuit = 'a'; kind = 'customer'; status = 'NotConnected' },
-            [pscustomobject]@{ key = 'a.1'; circuit = 'a'; kind = 'customer'; status = 'NotConnected' },
-            [pscustomobject]@{ key = 'b.0'; circuit = 'b'; kind = 'customer'; status = 'Connected' },
-            [pscustomobject]@{ key = 'b.1'; circuit = 'b'; kind = 'customer'; status = 'Connected' },
-            [pscustomobject]@{ key = 'circuit-a.eastus2'; circuit = 'a'; kind = 'backbone'; status = 'Connected' }
+            [pscustomobject]@{ key = 'onprem-eastus2'; region = 'eastus2'; status = 'Connected' },
+            [pscustomobject]@{ key = 'onprem-centralus'; region = 'centralus'; status = 'Connected' }
         )
-        { Assert-LabScenario -Connections $connections -Scenario 'site-a-down' } | Should Throw
+        { Assert-LabScenario -Connections $connections -Scenario 'baseline' } | Should Throw
     }
 }
 
@@ -156,12 +227,23 @@ Describe 'Isolated on-premises probe targets' {
         ($targets | Where-Object { $_.key -eq 'onprem-spoke_2' }).private_ip | Should Be '10.150.0.10'
     }
 
-    It 'preserves isolation and the hybrid negative control when both circuits are down' {
-        $onpremTargets = @(Get-LabProbeTargets -SourceKey 'onprem-spoke_2' -Probes $probes -Scenario 'both-circuits-down')
+    It 'preserves isolation and the hybrid negative control when both links are down' {
+        $onpremTargets = @(Get-LabProbeTargets -SourceKey 'onprem-spoke_2' -Probes $probes -Scenario 'both-links-down')
         @($onpremTargets | Where-Object { $_.expect_reachable }).Count | Should Be 0
-        $azureTargets = @(Get-LabProbeTargets -SourceKey 'eastus2-spoke_1' -Probes $probes -Scenario 'both-circuits-down')
+        $azureTargets = @(Get-LabProbeTargets -SourceKey 'eastus2-spoke_1' -Probes $probes -Scenario 'both-links-down')
         @($azureTargets | Where-Object { $_.region -eq 'onprem' -and $_.expect_reachable }).Count | Should Be 0
         ($azureTargets | Where-Object { $_.region -eq 'centralus' }).expect_reachable | Should Be $true
+    }
+
+    It 'isolates only the affected regional hybrid traffic during a single-link outage' {
+        foreach ($region in @('eastus2', 'centralus')) {
+            $targets = @(Get-LabProbeTargets -SourceKey 'onprem' -Probes $probes -Scenario "$region-link-down")
+            ($targets | Where-Object { $_.region -eq $region }).expect_reachable | Should Be $false
+            @($targets | Where-Object { $_.region -notin @('onprem', $region) -and $_.expect_reachable }).Count | Should Be 1
+            $reverseTargets = @(Get-LabProbeTargets -SourceKey "$region-spoke_1" -Probes $probes -Scenario "$region-link-down")
+            @($reverseTargets | Where-Object { $_.region -eq 'onprem' -and $_.expect_reachable }).Count | Should Be 0
+            @($reverseTargets | Where-Object { $_.region -ne 'onprem' -and $_.expect_reachable }).Count | Should Be 1
+        }
     }
 }
 

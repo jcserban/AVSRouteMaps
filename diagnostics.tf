@@ -7,7 +7,6 @@ variable "diagnostics_enabled" {
 locals {
   diagnostic_targets = var.diagnostics_enabled ? merge(
     { for key, gateway in azurerm_virtual_network_gateway.regional_vpn : "regional-${key}" => gateway.id },
-    { for key, gateway in azurerm_virtual_network_gateway.circuit : "circuit-${key}" => gateway.id },
     { for key, server in azurerm_route_server.regional : "routeserver-${key}" => server.id },
     { for key, firewall in azurerm_firewall.regional : "firewall-${key}" => firewall.id },
     { for firewall in azurerm_firewall.additional_network : "firewall-onprem" => firewall.id },

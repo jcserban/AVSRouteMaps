@@ -7,9 +7,8 @@ firewall_sku_tier       = "Basic"
 workload_subnet_name    = "WorkloadSubnet"
 bastion_sku             = "Basic"
 
-# Circuit sites a/b default to 10.38.0.0/22 (eastus2, ASN 65011)
-# and 10.39.0.0/22 (centralus, ASN 65012), using managed VpnGw1AZ gateways.
-# No NVAs are deployed. Override circuit_sites to change those defaults.
+# Onprem connects directly to both regional gateways using BGP VNet-to-VNet VPNs.
+# No transit gateways, local network gateways, or NVAs are deployed.
 validation_vms_enabled = true
 validation_vm_size     = "Standard_F1als_v7"
 diagnostics_enabled    = true
@@ -36,9 +35,6 @@ additional_network = {
     bgp_settings = {
       asn = 65521
     }
-  }
-  local_network_gateway = {
-    name = "OnPremLocalGateway-001"
   }
   firewall = {
     name           = "Onprem-AFW-001"

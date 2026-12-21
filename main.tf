@@ -1,6 +1,11 @@
 locals {
   vpn_reserved_remote_asns = [8074, 8075, 12076, 65515, 65517, 65518, 65519, 65520]
 
+  # Changing this deployed IP tag forces replacement, even when the IP is attached.
+  public_ip_tags = {
+    FirstPartyUsage = "/Unprivileged"
+  }
+
   vpn_gateway_regions = {
     for region_key, region in var.regions : region_key => region
     if region.vpn_gateway != null
@@ -102,6 +107,7 @@ resource "azurerm_public_ip" "vpn" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   zones               = ["1", "2", "3"]
   tags                = var.tags
 }
@@ -217,6 +223,7 @@ resource "azurerm_public_ip" "route_server" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   tags                = var.tags
 }
 
@@ -229,6 +236,7 @@ resource "azurerm_public_ip" "bastion" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   tags                = var.tags
 }
 
@@ -272,6 +280,7 @@ resource "azurerm_public_ip" "firewall" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   tags                = var.tags
 }
 
@@ -348,6 +357,7 @@ resource "azurerm_public_ip" "firewall_management" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   tags                = var.tags
 }
 

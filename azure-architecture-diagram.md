@@ -1,8 +1,20 @@
 # Azure Network Architecture
 
-Desired NVA-free maximum-resiliency simulation. This is not a verified live
-deployment. Solid links represent forwarding paths; dotted links represent
-Route Server control-plane policy, not packet forwarding.
+Deployed direct VNet-to-VNet VPN lab, verified on 2026-12-17. The baseline
+passed VPN/BGP, private-probe, effective-route, and firewall-log checks;
+failover faults were not tested. Solid links represent forwarding paths;
+dotted links represent Route Server control-plane policy, not packet forwarding.
+
+Editable Visio: [deployed-architecture.vsdx](deployed-architecture.vsdx).
+Exports: [deployed-architecture.png](deployed-architecture.png) and
+[deployed-architecture.pdf](deployed-architecture.pdf).
+The Visio diagram includes all three Bastion hosts, which are simplified below.
+
+Regenerate from local deployed Terraform state with desktop Visio installed:
+
+```powershell
+.\scripts\New-ArchitectureDiagram.ps1
+```
 
 ```mermaid
 flowchart LR
@@ -16,15 +28,6 @@ flowchart LR
         OnpremFW <-->|"BGP outward; exact spoke UDRs on GatewaySubnet inward"| OnpremVPN
         OnpremBastion -->|"private RDP over hub/spoke peering"| OnpremSpoke & OnpremSpoke2
     end
-
-    subgraph SiteA["Circuit surrogate A - East US 2"]
-        A["10.38.0.0/22<br/>Circuit-A-VNG<br/>VpnGw1AZ active-active<br/>ASN 65011 - two public endpoints"]
-    end
-    subgraph SiteB["Circuit surrogate B - Central US"]
-        B["10.39.0.0/22<br/>Circuit-B-VNG<br/>VpnGw1AZ active-active<br/>ASN 65012 - two public endpoints"]
-    end
-    OnpremVPN <-->|"two customer-facing IPsec tunnels"| A
-    OnpremVPN <-->|"two customer-facing IPsec tunnels"| B
 
     subgraph East["East US 2 workload region"]
         subgraph EastHub["Existing hub - 10.36.0.0/22"]
@@ -58,25 +61,21 @@ flowchart LR
         CentralRS -.->|"automatic gateway integration"| CentralVPN
         CentralSpoke1 & CentralSpoke2 & CentralSpoke3 <-->|"remote /16, hub /22, spoke /24 UDRs"| CentralFW
     end
-    A <-->|"BGP VNet-to-VNet transport"| EastVPN
-    A <-->|"BGP VNet-to-VNet transport"| CentralVPN
-    B <-->|"BGP VNet-to-VNet transport"| EastVPN
-    B <-->|"BGP VNet-to-VNet transport"| CentralVPN
+    OnpremVPN <-->|"direct BGP VNet-to-VNet VPN - IKEv2"| EastVPN
+    OnpremVPN <-->|"direct BGP VNet-to-VNet VPN - IKEv2"| CentralVPN
     EastFW <-->|"global hub peering - remote-prefix UDRs"| CentralFW
 ```
 
 ## Configuration notes
 
-- Five managed VPN gateways, four customer-facing tunnels, and four logical
-  bidirectional backbone links. Active-active backbone links can have four
-  physical tunnels each; these do not represent extra customer-facing circuits.
-- LNGs are endpoint definitions, not forwarding devices. Four on-premises LNGs
-  describe the transit endpoints; the shared on-premises definition describes
-  the real on-premises gateway. No LNG uses regional ASN 65515.
-- Regional gateways retain their existing public IPs and change to ASN 65515.
+- Three managed VPN gateways and two direct logical VPN links. Each link has
+  one connection resource at each end and can form two tunnels between the
+  active-active regional gateway and active-standby on-premises gateway.
+- No circuit transit VNets/gateways or local network gateway definitions remain.
+  Direct connections reference the actual peer gateway resource IDs.
+- Regional gateways retain their existing public IPs and use ASN 65515.
   The two regional gateways are not directly BGP-peered with one another.
-- All eight hub/spoke pairs enable correctly directed gateway transit. Neither
-  transit site contains an NVA, Route Server, or workload VM.
+- All eight hub/spoke pairs enable correctly directed gateway transit.
 - Route Server maps apply only to six inbound spoke policy connections, never
   to VPN VNet-to-VNet links. No native gateway-summary fallback is configured.
   Summaries must be verified downstream; native spoke `/24` exports must not
@@ -108,8 +107,11 @@ flowchart LR
 - The on-premises hub adds its own optional Basic Bastion with a Standard static
   public IP and dedicated `10.100.1.0/26` subnet. Both on-premises VM NSGs
   permit RDP from this subnet; regional NSG Bastion rules remain unchanged.
-- The on-premises gateway/location remain a shared dependency. Transit-site
-  isolation is not an entire Azure-region outage or an ExpressRoute SLA test.
+- The on-premises gateway/location remain a shared dependency. Losing a direct
+  regional link isolates that region's hybrid traffic; the other link is not
+  an alternate path to that region. Regional east-west traffic uses peering.
+  This is not dual-circuit failover, an entire Azure-region outage simulation,
+  or an ExpressRoute SLA test.
 
 See the [README live gates and failure matrix](README.md#live-validation-gates-and-failure-matrix)
 for pilot acceptance, private probes, inspection evidence, fault approval,

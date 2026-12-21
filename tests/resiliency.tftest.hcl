@@ -13,23 +13,12 @@ variables {
 }
 
 override_resource {
-  target          = azurerm_virtual_network_gateway.circuit["a"]
+  target          = azurerm_virtual_network_gateway.additional_network
   override_during = plan
   values = {
-    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network/providers/Microsoft.Network/virtualNetworkGateways/circuit-a"
+    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworkGateways/Onprem-VNG-001"
     bgp_settings = {
-      peering_addresses = { default_addresses = ["10.38.0.132"] }
-    }
-  }
-}
-
-override_resource {
-  target          = azurerm_virtual_network_gateway.circuit["b"]
-  override_during = plan
-  values = {
-    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/network/providers/Microsoft.Network/virtualNetworkGateways/circuit-b"
-    bgp_settings = {
-      peering_addresses = { default_addresses = ["10.39.0.132"] }
+      peering_addresses = { default_addresses = ["10.100.0.132"] }
     }
   }
 }
@@ -109,66 +98,54 @@ override_resource {
   }
 }
 
-run "independent_managed_circuits_reach_both_regions" {
+run "onprem_connects_directly_to_both_regions" {
   command = plan
 
   assert {
     condition = (
-      length(azurerm_virtual_network_gateway.circuit) == 2 &&
-      length(azurerm_public_ip.circuit) == 4 &&
-      alltrue([
-        for key, gateway in azurerm_virtual_network_gateway.circuit :
-        gateway.active_active && gateway.bgp_enabled &&
-        gateway.bgp_settings[0].asn == var.circuit_sites[key].asn &&
-        gateway.bgp_settings[0].asn != 65515 &&
-        length(gateway.ip_configuration) == 2 &&
-        gateway.location == var.circuit_sites[key].location
-      ]) &&
-      length(toset([for gateway in azurerm_virtual_network_gateway.circuit : gateway.location])) == 2 &&
-      alltrue([
-        for ip in azurerm_public_ip.circuit :
-        ip.sku == "Standard" && ip.allocation_method == "Static" &&
-        toset(ip.zones) == toset(["1", "2", "3"])
-      ])
+      length(azurerm_virtual_network_gateway.regional_vpn) == 2 &&
+      length(local.network_prefixes) == 11 &&
+      length(local.diagnostic_targets) == 8
     )
-    error_message = "Two independent active-active circuit gateways require distinct locations/ASNs and four zone-redundant endpoints."
+    error_message = "Only the three workload/on-premises hubs, eight spokes, and retained gateway/Route Server/firewall diagnostic targets belong in the direct topology."
   }
 
   assert {
     condition = (
-      toset(keys(azurerm_virtual_network_gateway_connection.circuit_to_region)) ==
-      toset(["a.eastus2", "a.centralus", "b.eastus2", "b.centralus"]) &&
-      toset(keys(azurerm_virtual_network_gateway_connection.region_to_circuit)) ==
-      toset(keys(azurerm_virtual_network_gateway_connection.circuit_to_region)) &&
+      toset(keys(azurerm_virtual_network_gateway_connection.region_to_onprem)) ==
+      toset(["eastus2", "centralus"]) &&
+      toset(keys(azurerm_virtual_network_gateway_connection.onprem_to_region)) ==
+      toset(keys(azurerm_virtual_network_gateway_connection.region_to_onprem)) &&
+      toset(keys(output.direct_vpn_connection_ids)) == toset(["eastus2", "centralus"]) &&
       alltrue([
-        for key, connection in azurerm_virtual_network_gateway_connection.circuit_to_region :
+        for key, connection in azurerm_virtual_network_gateway_connection.region_to_onprem :
         connection.type == "Vnet2Vnet" && connection.bgp_enabled &&
-        connection.virtual_network_gateway_id == azurerm_virtual_network_gateway.circuit[local.backbone_links[key].site_key].id &&
-        connection.peer_virtual_network_gateway_id == azurerm_virtual_network_gateway.regional_vpn[local.backbone_links[key].region_key].id &&
-        azurerm_virtual_network_gateway_connection.region_to_circuit[key].type == "Vnet2Vnet" &&
-        azurerm_virtual_network_gateway_connection.region_to_circuit[key].bgp_enabled &&
-        azurerm_virtual_network_gateway_connection.region_to_circuit[key].virtual_network_gateway_id == connection.peer_virtual_network_gateway_id &&
-        azurerm_virtual_network_gateway_connection.region_to_circuit[key].peer_virtual_network_gateway_id == connection.virtual_network_gateway_id
+        connection.virtual_network_gateway_id == azurerm_virtual_network_gateway.regional_vpn[key].id &&
+        connection.peer_virtual_network_gateway_id == azurerm_virtual_network_gateway.additional_network.id &&
+        azurerm_virtual_network_gateway_connection.onprem_to_region[key].type == "Vnet2Vnet" &&
+        azurerm_virtual_network_gateway_connection.onprem_to_region[key].bgp_enabled &&
+        azurerm_virtual_network_gateway_connection.onprem_to_region[key].virtual_network_gateway_id == connection.peer_virtual_network_gateway_id &&
+        azurerm_virtual_network_gateway_connection.onprem_to_region[key].peer_virtual_network_gateway_id == connection.virtual_network_gateway_id
       ])
     )
-    error_message = "Each circuit must have a BGP-enabled, bidirectional backbone link to BOTH workload regions."
+    error_message = "Each workload region must have a direct bidirectional BGP-enabled VPN to on-premises, with no transit gateway."
   }
 }
 
-run "backbone_shared_keys_are_reciprocal" {
+run "direct_shared_keys_are_reciprocal" {
   command = plan
 
   override_resource {
-    target          = azurerm_virtual_network_gateway_connection.circuit_to_region["b.centralus"]
+    target          = azurerm_virtual_network_gateway_connection.region_to_onprem["centralus"]
     override_during = plan
     values = {
-      shared_key = "Test-only-backbone-key"
+      shared_key = "Test-only-direct-key"
     }
   }
 
   assert {
-    condition     = azurerm_virtual_network_gateway_connection.region_to_circuit["b.centralus"].shared_key == "Test-only-backbone-key"
-    error_message = "Both ends of each backbone link must use the same circuit/region-specific shared key."
+    condition     = azurerm_virtual_network_gateway_connection.onprem_to_region["centralus"].shared_key == "Test-only-direct-key"
+    error_message = "Both ends of each direct link must use the same regional shared key."
   }
 }
 
@@ -407,7 +384,9 @@ run "windows_probes_are_private_and_cover_every_spoke" {
       azurerm_network_interface.probe["onprem-spoke_2"].ip_configuration[0].private_ip_address == "10.150.0.10" &&
       azurerm_windows_virtual_machine.probe["onprem-spoke_2"].name == "probe-onprem-spoke-2" &&
       azurerm_windows_virtual_machine.probe["onprem-spoke_2"].resource_group_name == azurerm_resource_group.additional_network.name &&
-      output.validation_manifest.schema_version == 2 &&
+      output.validation_manifest.schema_version == 3 &&
+      length(output.validation_manifest.vpn_connections) == 4 &&
+      toset(keys(output.validation_manifest.learned_route_gateways)) == toset(["onprem", "eastus2", "centralus"]) &&
       toset(output.validation_manifest.onprem_spoke_prefixes) == toset(["10.100.20.0/24", "10.150.0.0/16"]) &&
       output.validation_manifest.probes["onprem-spoke_2"].private_ip == "10.150.0.10" &&
       output.validation_manifest.probes["onprem-spoke_2"].region == "onprem" &&
@@ -433,35 +412,4 @@ run "reject_missing_windows_password" {
   }
 
   expect_failures = [var.validation_admin_password]
-}
-
-run "reject_reserved_circuit_asn" {
-  command = plan
-
-  variables {
-    circuit_sites = {
-      a = {
-        location              = "eastus2"
-        hub_name              = "Circuit-A-Transit-VNet"
-        address_space         = "10.38.0.0/22"
-        gateway_subnet_prefix = "10.38.0.128/27"
-        gateway_name          = "Circuit-A-VNG"
-        gateway_sku           = "VpnGw1AZ"
-        public_ip_names       = ["Circuit-A-VPN-PIP-001", "Circuit-A-VPN-PIP-002"]
-        asn                   = 65515
-      }
-      b = {
-        location              = "centralus"
-        hub_name              = "Circuit-B-Transit-VNet"
-        address_space         = "10.39.0.0/22"
-        gateway_subnet_prefix = "10.39.0.128/27"
-        gateway_name          = "Circuit-B-VNG"
-        gateway_sku           = "VpnGw1AZ"
-        public_ip_names       = ["Circuit-B-VPN-PIP-001", "Circuit-B-VPN-PIP-002"]
-        asn                   = 65012
-      }
-    }
-  }
-
-  expect_failures = [azurerm_local_network_gateway.additional_network]
 }

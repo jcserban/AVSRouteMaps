@@ -77,34 +77,33 @@ function Assert-LabSummaries {
     }
 }
 
+function Test-LabRegionLinkDown {
+    param([string]$Region, [string]$Scenario)
+
+    $Scenario -eq 'both-links-down' -or $Scenario -eq "$Region-link-down"
+}
+
 function Assert-LabScenario {
     param(
         [Parameter(Mandatory = $true)][object[]]$Connections,
         [Parameter(Mandatory = $true)][string]$Scenario
     )
 
-    $customers = @($Connections | Where-Object { $_.kind -eq 'customer' })
-    if (@(Compare-Object @('a.0', 'a.1', 'b.0', 'b.1') @($customers | ForEach-Object { $_.key })).Count -ne 0) {
-        throw 'Fault evidence must include exactly the four customer-facing connections.'
+    $expectedKeys = @('onprem-eastus2', 'region-eastus2', 'onprem-centralus', 'region-centralus')
+    if ($Connections.Count -ne 4 -or
+        @(Compare-Object $expectedKeys @($Connections | ForEach-Object { $_.key })).Count -ne 0) {
+        throw 'Fault evidence must include both ends of exactly the two direct regional VPN links.'
     }
-    $allowed = @('baseline', 'restored', 'tunnel-a0-down', 'tunnel-a1-down', 'tunnel-b0-down', 'tunnel-b1-down',
-        'circuit-a-down', 'circuit-b-down', 'site-a-down', 'site-b-down', 'both-circuits-down')
+    $allowed = @('baseline', 'restored', 'eastus2-link-down', 'centralus-link-down', 'both-links-down')
     if ($Scenario -notin $allowed) {
         throw "Unrecognized failure scenario: $Scenario"
     }
-    if ($Scenario -like 'site-*-down' -and @($Connections | Where-Object { $_.kind -eq 'backbone' }).Count -ne 8) {
-        throw 'Entire-site isolation requires evidence from all eight backbone connection resources.'
-    }
-
     foreach ($connection in $Connections) {
-        $down = $false
-        if ($Scenario -eq 'both-circuits-down') {
-            $down = $connection.kind -eq 'customer'
-        } elseif ($Scenario -match '^tunnel-([ab])([01])-down$') {
-            $down = $connection.kind -eq 'customer' -and $connection.key -eq "$($Matches[1]).$($Matches[2])"
-        } elseif ($Scenario -match '^(circuit|site)-([ab])-down$') {
-            $down = $connection.circuit -eq $Matches[2] -and ($Matches[1] -eq 'site' -or $connection.kind -eq 'customer')
+        if ($connection.region -notin @('eastus2', 'centralus') -or
+            $connection.key -notin @("onprem-$($connection.region)", "region-$($connection.region)")) {
+            throw "Connection $($connection.key) has an invalid region."
         }
+        $down = Test-LabRegionLinkDown -Region $connection.region -Scenario $Scenario
         $matchesState = if ($down) {
             $connection.status -in @('NotConnected', 'Connecting')
         } else {
@@ -131,9 +130,11 @@ function Get-LabProbeTargets {
         if ($destination.Name -eq $SourceKey) { continue }
         $isolated = $source.Value.region -eq 'onprem' -and $destination.Value.region -eq 'onprem'
         $hybrid = ($source.Value.region -eq 'onprem') -ne ($destination.Value.region -eq 'onprem')
+        $azureRegion = if ($source.Value.region -eq 'onprem') { $destination.Value.region } else { $source.Value.region }
+        $linkDown = Test-LabRegionLinkDown -Region $azureRegion -Scenario $Scenario
         [ordered]@{
             key = $destination.Name; region = $destination.Value.region; private_ip = $destination.Value.private_ip
-            expect_reachable = -not ($isolated -or ($Scenario -eq 'both-circuits-down' -and $hybrid))
+            expect_reachable = -not ($isolated -or ($linkDown -and $hybrid))
         }
     }
 }

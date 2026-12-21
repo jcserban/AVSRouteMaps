@@ -112,7 +112,7 @@ run "additional_vpn_public_ip" {
   }
 }
 
-run "additional_local_network_gateway" {
+run "additional_vpn_gateway" {
   command = plan
 
   override_resource {
@@ -156,16 +156,9 @@ run "additional_local_network_gateway" {
       azurerm_virtual_network_gateway.additional_network.bgp_enabled &&
       azurerm_virtual_network_gateway.additional_network.ip_configuration[0].public_ip_address_id == azurerm_public_ip.additional_network.id &&
       azurerm_virtual_network_gateway.additional_network.ip_configuration[0].subnet_id == azurerm_subnet.additional_gateway.id &&
-      azurerm_local_network_gateway.additional_network.name == "OnPremLocalGateway-001" &&
-      azurerm_local_network_gateway.additional_network.resource_group_name == azurerm_resource_group.additional_network.name &&
-      azurerm_local_network_gateway.additional_network.location == "eastus2" &&
-      azurerm_local_network_gateway.additional_network.gateway_address == azurerm_public_ip.additional_network.ip_address &&
-      toset(azurerm_local_network_gateway.additional_network.address_space) == toset(["10.100.0.0/22"]) &&
-      azurerm_local_network_gateway.additional_network.bgp_settings[0].asn == 65521 &&
-      azurerm_local_network_gateway.additional_network.bgp_settings[0].bgp_peering_address == "10.100.0.132" &&
-      azurerm_local_network_gateway.additional_network.tags == var.tags
+      azurerm_virtual_network_gateway.additional_network.bgp_settings[0].asn == 65521
     )
-    error_message = "The Onprem active-standby BGP gateway must use its existing public IP and GatewaySubnet; OnPremLocalGateway-001 must derive the actual Onprem endpoint, ASN 65521, BGP peer and hub prefix."
+    error_message = "The Onprem active-standby BGP gateway must retain its public IP, GatewaySubnet, and ASN 65521."
   }
 }
 
@@ -268,61 +261,53 @@ run "regional_active_active_vpn_gateways" {
   }
 }
 
-run "circuit_onprem_vpn_connections" {
+run "direct_onprem_vpn_connections" {
   command = plan
 
   override_resource {
-    target          = azurerm_virtual_network_gateway.circuit["a"]
+    target          = azurerm_virtual_network_gateway.regional_vpn["eastus2"]
     override_during = plan
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NTPUS-Network-PRD-RG-001/providers/Microsoft.Network/virtualNetworkGateways/Circuit-A-VNG"
-      bgp_settings = {
-        peering_addresses = {
-          default_addresses = ["10.38.0.132"]
-        }
-      }
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NTPUS-Network-PRD-RG-001/providers/Microsoft.Network/virtualNetworkGateways/NTPUS-EUS2-VPN-GW-001"
     }
   }
 
   override_resource {
-    target          = azurerm_virtual_network_gateway.circuit["b"]
+    target          = azurerm_virtual_network_gateway.regional_vpn["centralus"]
     override_during = plan
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NTPUS-Network-PRD-RG-001/providers/Microsoft.Network/virtualNetworkGateways/Circuit-B-VNG"
-      bgp_settings = {
-        peering_addresses = {
-          default_addresses = ["10.39.0.132"]
-        }
-      }
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/NTPUS-Network-PRD-RG-001/providers/Microsoft.Network/virtualNetworkGateways/NTPUS-CUS-VPN-GW-001"
     }
   }
 
   override_resource {
-    target          = azurerm_local_network_gateway.additional_network
+    target          = azurerm_virtual_network_gateway.additional_network
     override_during = plan
     values = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/localNetworkGateways/OnPremLocalGateway-001"
+      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/Onprem-RG-001/providers/Microsoft.Network/virtualNetworkGateways/Onprem-VNG-001"
+      bgp_settings = {
+        peering_addresses = { default_addresses = ["10.100.0.132"] }
+      }
     }
   }
 
   assert {
     condition = (
-      length(azurerm_virtual_network_gateway_connection.circuit_to_onprem) == 2 &&
+      length(azurerm_virtual_network_gateway_connection.region_to_onprem) == 2 &&
       alltrue([
-        for key, connection in azurerm_virtual_network_gateway_connection.circuit_to_onprem :
-        connection.name == "OnPremLocalGateway-001-to-${var.circuit_sites[key].gateway_name}" &&
+        for key, connection in azurerm_virtual_network_gateway_connection.region_to_onprem :
+        connection.name == "${key}-to-onprem" &&
         connection.resource_group_name == azurerm_resource_group.network.name &&
-        connection.location == var.circuit_sites[key].location &&
-        connection.type == "IPsec" &&
+        connection.location == var.regions[key].location &&
+        connection.type == "Vnet2Vnet" &&
         connection.connection_protocol == "IKEv2" &&
-        connection.virtual_network_gateway_id == azurerm_virtual_network_gateway.circuit[key].id &&
-        connection.local_network_gateway_id == azurerm_local_network_gateway.additional_network.id &&
+        connection.virtual_network_gateway_id == azurerm_virtual_network_gateway.regional_vpn[key].id &&
+        connection.peer_virtual_network_gateway_id == azurerm_virtual_network_gateway.additional_network.id &&
         connection.bgp_enabled &&
-        !connection.use_policy_based_traffic_selectors &&
         connection.tags == var.tags
       ])
     )
-    error_message = "On-premises connections must terminate on the two circuit gateways, not the regional workload gateways."
+    error_message = "Both regional gateways must connect directly to the on-premises gateway using BGP/IKEv2 VNet-to-VNet VPNs."
   }
 }
 
@@ -343,7 +328,7 @@ run "reciprocal_connections_use_matching_keys" {
   }
 
   override_resource {
-    target          = azurerm_virtual_network_gateway_connection.circuit_to_onprem["a"]
+    target          = azurerm_virtual_network_gateway_connection.region_to_onprem["eastus2"]
     override_during = plan
     values = {
       shared_key = "test-only-east-key"
@@ -351,7 +336,7 @@ run "reciprocal_connections_use_matching_keys" {
   }
 
   override_resource {
-    target          = azurerm_virtual_network_gateway_connection.circuit_to_onprem["b"]
+    target          = azurerm_virtual_network_gateway_connection.region_to_onprem["centralus"]
     override_during = plan
     values = {
       shared_key = "test-only-central-key"
@@ -360,21 +345,21 @@ run "reciprocal_connections_use_matching_keys" {
 
   assert {
     condition = (
-      length(azurerm_local_network_gateway.circuit) == 4 &&
-      length(azurerm_virtual_network_gateway_connection.onprem_to_circuit) == 4 &&
+      length(azurerm_virtual_network_gateway_connection.onprem_to_region) == 2 &&
       alltrue([
-        for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_circuit :
+        for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_region :
         connection.virtual_network_gateway_id == azurerm_virtual_network_gateway.additional_network.id &&
-        connection.type == "IPsec" &&
+        connection.location == var.additional_network.location &&
+        connection.resource_group_name == azurerm_resource_group.additional_network.name &&
+        connection.type == "Vnet2Vnet" &&
         connection.connection_protocol == "IKEv2" &&
         connection.bgp_enabled &&
-        !connection.use_policy_based_traffic_selectors &&
         connection.shared_key == (
-          local.circuit_public_ips[key].site_key == "a" ? "test-only-east-key" : "test-only-central-key"
+          key == "eastus2" ? "test-only-east-key" : "test-only-central-key"
         )
       ])
     )
-    error_message = "On-premises must have exactly four reciprocal BGP/IKEv2 connections, each using its circuit's shared key."
+    error_message = "On-premises must have two reciprocal BGP/IKEv2 VNet-to-VNet connections with matching regional keys."
   }
 }
 
@@ -509,7 +494,6 @@ run "onprem_optional_services_can_be_omitted" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
     }
   }
 
@@ -561,7 +545,6 @@ run "reject_extra_onprem_spoke_overlap" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
     }
   }
 
@@ -589,7 +572,6 @@ run "reject_extra_onprem_spoke_without_vm_host_address" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
     }
   }
 
@@ -614,7 +596,6 @@ run "reject_undersized_onprem_firewall_subnet" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
       firewall = {
         name           = "Onprem-AFW-001"
         public_ip_name = "Onprem-AFW-PIP-001"
@@ -644,7 +625,6 @@ run "reject_onprem_firewall_gateway_overlap" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
       firewall = {
         name           = "Onprem-AFW-001"
         public_ip_name = "Onprem-AFW-PIP-001"
@@ -674,7 +654,6 @@ run "reject_onprem_firewall_bastion_overlap" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
       firewall = {
         name           = "Onprem-AFW-001"
         public_ip_name = "Onprem-AFW-PIP-001"
@@ -709,7 +688,6 @@ run "reject_onprem_firewall_outside_hub" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
       firewall = {
         name           = "Onprem-AFW-001"
         public_ip_name = "Onprem-AFW-PIP-001"
@@ -739,7 +717,6 @@ run "reject_undersized_onprem_bastion_subnet" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
       bastion = {
         name           = "Onprem-Bastion-001"
         public_ip_name = "Onprem-Bastion-PIP-001"
@@ -769,7 +746,6 @@ run "reject_overlapping_onprem_bastion_subnet" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65521 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
       bastion = {
         name           = "Onprem-Bastion-001"
         public_ip_name = "Onprem-Bastion-PIP-001"
@@ -799,11 +775,10 @@ run "reject_reserved_remote_asn" {
         sku          = "VpnGw1AZ"
         bgp_settings = { asn = 65517 }
       }
-      local_network_gateway = { name = "OnPremLocalGateway-001" }
     }
   }
 
-  expect_failures = [azurerm_local_network_gateway.additional_network]
+  expect_failures = [var.additional_network]
 }
 
 run "reject_shared_resource_group" {
@@ -828,8 +803,7 @@ run "create_mock_public_ips" {
       azurerm_public_ip.additional_bastion,
       azurerm_public_ip.vpn,
       azurerm_public_ip.route_server,
-      azurerm_public_ip.additional_network,
-      azurerm_public_ip.circuit
+      azurerm_public_ip.additional_network
     ]
   }
 }
@@ -846,8 +820,7 @@ run "all_public_ips_allow_replacement_and_deletion" {
       azurerm_public_ip.additional_bastion,
       azurerm_public_ip.vpn,
       azurerm_public_ip.route_server,
-      azurerm_public_ip.additional_network,
-      azurerm_public_ip.circuit
+      azurerm_public_ip.additional_network
     ]
     replace = [
       azurerm_public_ip.firewall["eastus2"],
@@ -864,11 +837,7 @@ run "all_public_ips_allow_replacement_and_deletion" {
       azurerm_public_ip.vpn["centralus.1"],
       azurerm_public_ip.route_server["eastus2"],
       azurerm_public_ip.route_server["centralus"],
-      azurerm_public_ip.additional_network,
-      azurerm_public_ip.circuit["a.0"],
-      azurerm_public_ip.circuit["a.1"],
-      azurerm_public_ip.circuit["b.0"],
-      azurerm_public_ip.circuit["b.1"]
+      azurerm_public_ip.additional_network
     ]
   }
 }

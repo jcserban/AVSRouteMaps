@@ -2,8 +2,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$ManifestPath,
     [ValidateSet('Routes', 'All')][string]$Mode = 'All',
-    [ValidateSet('baseline', 'restored', 'tunnel-a0-down', 'tunnel-a1-down', 'tunnel-b0-down', 'tunnel-b1-down',
-        'circuit-a-down', 'circuit-b-down', 'site-a-down', 'site-b-down', 'both-circuits-down')]
+    [ValidateSet('baseline', 'restored', 'eastus2-link-down', 'centralus-link-down', 'both-links-down')]
     [string]$Scenario = 'baseline',
     [switch]$AcknowledgeFaultTesting,
     [string]$BaselineEvidencePath,
@@ -15,11 +14,11 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LabValidation.ps1')
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 $manifestHash = (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash
-if ($manifest.schema_version -ne 2 -or $manifest.expected_summaries.Count -ne 2 -or
+if ($manifest.schema_version -ne 3 -or $manifest.expected_summaries.Count -ne 2 -or
     $manifest.onprem_spoke_prefixes.Count -lt 1 -or
-    @($manifest.customer_connections.PSObject.Properties).Count -ne 4 -or
-    @($manifest.backbone_connections.PSObject.Properties).Count -ne 8) {
-    throw 'Export a current schema-version-2 validation_manifest output with both regional summaries, on-premises spoke prefixes, four customer connections and eight backbone connection resources.'
+    @($manifest.vpn_connections.PSObject.Properties).Count -ne 4 -or
+    @($manifest.learned_route_gateways.PSObject.Properties).Count -ne 3) {
+    throw 'Export a current schema-version-3 validation_manifest with both summaries, on-premises spoke prefixes, three gateways, and both ends of the two direct VPN links.'
 }
 if ($Mode -eq 'All' -and @($manifest.probes.PSObject.Properties).Count -ne ($manifest.spoke_prefixes.Count + $manifest.onprem_spoke_prefixes.Count)) {
     throw 'Enable and deploy the Windows validation VMs, or use -Mode Routes for the summary-only pilot.'
@@ -49,22 +48,14 @@ if ($Scenario -ne 'baseline') {
 }
 
 function Get-LabConnections {
-    $definitions = @(
-        foreach ($property in $manifest.customer_connections.PSObject.Properties) {
-            [pscustomobject]@{ key = $property.Name; kind = 'customer'; definition = $property.Value }
-        }
-        foreach ($property in $manifest.backbone_connections.PSObject.Properties) {
-            [pscustomobject]@{ key = $property.Name; kind = 'backbone'; definition = $property.Value }
-        }
-    )
-    foreach ($item in $definitions) {
-        $url = 'https://management.azure.com{0}?api-version=2026-03-01' -f $item.definition.id
+    foreach ($property in $manifest.vpn_connections.PSObject.Properties) {
+        $url = 'https://management.azure.com{0}?api-version=2026-03-01' -f $property.Value.id
         $connection = Invoke-LabAzJson -Arguments @(
             'rest', '--method', 'get', '--url', $url, '--subscription', $manifest.subscription_id,
             '--query', '{id:id,status:properties.connectionStatus,tunnels:properties.tunnelConnectionStatus}'
         )
         [pscustomobject]@{
-            key = $item.key; kind = $item.kind; circuit = $item.definition.circuit
+            key = $property.Name; region = $property.Value.region
             id = $connection.id; status = $connection.status; tunnels = $connection.tunnels
         }
     }
@@ -72,27 +63,47 @@ function Get-LabConnections {
 
 function Get-LabRouteEvidence {
     foreach ($property in $manifest.learned_route_gateways.PSObject.Properties) {
-        if ($Scenario -eq "site-$($property.Name)-down") {
-            continue
-        }
         $gateway = $property.Value
         $routes = Invoke-LabAzJson -Arguments @(
             'network', 'vnet-gateway', 'list-learned-routes', '--name', $gateway.name,
             '--resource-group', $gateway.resource_group_name, '--subscription', $manifest.subscription_id
         )
         $prefixes = @(Get-LabLearnedPrefixes -Response $routes)
-        $withdrawn = $Scenario -eq 'both-circuits-down' -and $property.Name -eq 'onprem'
-        Assert-LabSummaries -Prefixes $prefixes -Summaries $manifest.expected_summaries -Spokes $manifest.spoke_prefixes -ExpectWithdrawn:$withdrawn
+        if ($property.Name -eq 'onprem') {
+            foreach ($region in @('eastus2', 'centralus')) {
+                $summary = $manifest.learned_route_gateways.$region.summary
+                $range = Get-LabPrefixRange -Prefix $summary
+                $spokes = @($manifest.spoke_prefixes | Where-Object {
+                    $spokeRange = Get-LabPrefixRange -Prefix $_
+                    $spokeRange.start -ge $range.start -and $spokeRange.end -le $range.end
+                })
+                $withdrawn = Test-LabRegionLinkDown -Region $region -Scenario $Scenario
+                Assert-LabSummaries -Prefixes $prefixes -Summaries @($summary) -Spokes $spokes -ExpectWithdrawn:$withdrawn
+            }
+        } else {
+            $withdrawn = Test-LabRegionLinkDown -Region $property.Name -Scenario $Scenario
+            foreach ($prefix in $manifest.onprem_spoke_prefixes) {
+                if (($prefix -in $prefixes) -eq $withdrawn) {
+                    throw "Gateway $($property.Name) has unexpected on-premises route state for $prefix; expected withdrawn=$withdrawn."
+                }
+            }
+        }
         [pscustomobject]@{ gateway = $property.Name; direction = 'learned'; prefixes = $prefixes; passed = $true }
 
-        if ($property.Name -ne 'onprem' -and $Scenario -notin @("circuit-$($property.Name)-down", 'both-circuits-down')) {
+        if ($property.Name -ne 'onprem' -and -not (Test-LabRegionLinkDown -Region $property.Name -Scenario $Scenario)) {
             $advertised = Invoke-LabAzJson -Arguments @(
                 'network', 'vnet-gateway', 'list-advertised-routes', '--name', $gateway.name,
                 '--resource-group', $gateway.resource_group_name, '--peer', $manifest.onprem_bgp_peer_ip,
                 '--subscription', $manifest.subscription_id
             )
             $exportedPrefixes = @(Get-LabLearnedPrefixes -Response $advertised)
-            Assert-LabSummaries -Prefixes $exportedPrefixes -Summaries $manifest.expected_summaries -Spokes $manifest.spoke_prefixes
+            $summary = $gateway.summary
+            $range = Get-LabPrefixRange -Prefix $summary
+            $spokes = @($manifest.spoke_prefixes | Where-Object {
+                $spokeRange = Get-LabPrefixRange -Prefix $_
+                $spokeRange.start -ge $range.start -and $spokeRange.end -le $range.end
+            })
+            Assert-LabSummaries -Prefixes $exportedPrefixes -Summaries @($summary) -Spokes $spokes
             [pscustomobject]@{ gateway = $property.Name; direction = 'advertised-to-onprem'; prefixes = $exportedPrefixes; passed = $true }
         }
     }
@@ -118,9 +129,9 @@ try {
         '--query', 'value[].{id:id,gateway:properties.virtualNetworkGateway1.id}'
     )
     $actualIds = @($inventory | Where-Object { $_.gateway -eq $manifest.onprem_gateway_id } | ForEach-Object { $_.id.ToLowerInvariant() })
-    $expectedIds = @($manifest.customer_connections.PSObject.Properties | ForEach-Object { $_.Value.id.ToLowerInvariant() })
+    $expectedIds = @($manifest.vpn_connections.PSObject.Properties | Where-Object { $_.Value.end -eq 'onprem' } | ForEach-Object { $_.Value.id.ToLowerInvariant() })
     if (@(Compare-Object $expectedIds $actualIds).Count -ne 0) {
-        throw 'On-premises still has unexpected/missing connections. Remove direct regional bypass connections through the approved Terraform cutover before testing.'
+        throw 'On-premises has unexpected/missing connections. Complete the approved Terraform cutover to exactly two direct regional VPN connections before testing.'
     }
 
     if ($Scenario -eq 'baseline') {

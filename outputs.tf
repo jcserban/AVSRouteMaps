@@ -63,33 +63,28 @@ output "additional_network" {
 }
 
 output "onprem_vpn_connection_id" {
-  description = "Deprecated alias: now the circuit A to on-premises connection, not a direct workload-hub connection."
-  value       = azurerm_virtual_network_gateway_connection.circuit_to_onprem["a"].id
+  description = "East US 2 gateway's direct VNet-to-VNet connection to on-premises."
+  value       = azurerm_virtual_network_gateway_connection.region_to_onprem["eastus2"].id
 }
 
 output "centralus_vpn_connection_id" {
-  description = "Deprecated alias: now the circuit B to on-premises connection, not a direct workload-hub connection."
-  value       = azurerm_virtual_network_gateway_connection.circuit_to_onprem["b"].id
+  description = "Central US gateway's direct VNet-to-VNet connection to on-premises."
+  value       = azurerm_virtual_network_gateway_connection.region_to_onprem["centralus"].id
 }
 
 output "onprem_return_connection_ids" {
-  description = "On-premises connections to the four circuit endpoints, keyed a.0, a.1, b.0 and b.1."
+  description = "On-premises direct VNet-to-VNet connections, keyed by workload region."
   value = {
-    for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_circuit : key => connection.id
+    for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_region : key => connection.id
   }
 }
 
-output "circuit_gateway_ids" {
-  description = "Managed active-active circuit-surrogate gateways. Neither site contains an NVA."
-  value       = { for key, gateway in azurerm_virtual_network_gateway.circuit : key => gateway.id }
-}
-
-output "backbone_connection_ids" {
-  description = "Four bidirectional VNet-to-VNet transport links, with one connection resource at each end."
+output "direct_vpn_connection_ids" {
+  description = "Two direct VNet-to-VNet VPN links, with one connection resource at each end."
   value = {
-    for key, connection in azurerm_virtual_network_gateway_connection.circuit_to_region : key => {
-      circuit_end = connection.id
-      region_end  = azurerm_virtual_network_gateway_connection.region_to_circuit[key].id
+    for key, connection in azurerm_virtual_network_gateway_connection.region_to_onprem : key => {
+      region_end = connection.id
+      onprem_end = azurerm_virtual_network_gateway_connection.onprem_to_region[key].id
     }
   }
 }
@@ -102,7 +97,7 @@ output "route_summary_policy_ids" {
 output "validation_manifest" {
   description = "Nonsecret input to scripts/Test-Lab.ps1. Export only this output, never the entire Terraform state."
   value = {
-    schema_version        = 2
+    schema_version        = 3
     subscription_id       = var.subscription_id
     expected_summaries    = sort([for region in var.regions : region.region_address_space])
     spoke_prefixes        = sort([for spoke in local.spoke_networks : spoke.address_space])
@@ -118,30 +113,26 @@ output "validation_manifest" {
         }
       },
       {
-        for key, gateway in azurerm_virtual_network_gateway.circuit : key => {
+        for key, gateway in azurerm_virtual_network_gateway.regional_vpn : key => {
           name                = gateway.name
           resource_group_name = azurerm_resource_group.network.name
+          summary             = var.regions[key].region_address_space
         }
       }
     )
-    customer_connections = {
-      for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_circuit : key => {
-        id        = connection.id
-        circuit   = local.circuit_public_ips[key].site_key
-        remote_ip = azurerm_public_ip.circuit[key].ip_address
-      }
-    }
-    backbone_connections = merge(
+    vpn_connections = merge(
       {
-        for key, connection in azurerm_virtual_network_gateway_connection.circuit_to_region : "circuit-${key}" => {
-          id      = connection.id
-          circuit = local.backbone_links[key].site_key
+        for key, connection in azurerm_virtual_network_gateway_connection.onprem_to_region : "onprem-${key}" => {
+          id     = connection.id
+          region = key
+          end    = "onprem"
         }
       },
       {
-        for key, connection in azurerm_virtual_network_gateway_connection.region_to_circuit : "region-${key}" => {
-          id      = connection.id
-          circuit = local.backbone_links[key].site_key
+        for key, connection in azurerm_virtual_network_gateway_connection.region_to_onprem : "region-${key}" => {
+          id     = connection.id
+          region = key
+          end    = "region"
         }
       }
     )

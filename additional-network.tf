@@ -35,6 +35,7 @@ resource "azurerm_public_ip" "additional_network" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   zones               = ["1", "2", "3"]
   tags                = var.tags
 }
@@ -65,84 +66,6 @@ resource "azurerm_virtual_network_gateway" "additional_network" {
     private_ip_address_allocation = "Dynamic"
     subnet_id                     = azurerm_subnet.additional_gateway.id
   }
-}
-
-resource "azurerm_local_network_gateway" "additional_network" {
-  name                = var.additional_network.local_network_gateway.name
-  location            = var.additional_network.location
-  resource_group_name = azurerm_resource_group.additional_network.name
-  gateway_address     = azurerm_public_ip.additional_network.ip_address
-  address_space       = [var.additional_network.hub_address_space]
-  tags                = var.tags
-
-  bgp_settings {
-    asn                 = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].asn
-    bgp_peering_address = azurerm_virtual_network_gateway.additional_network.bgp_settings[0].peering_addresses[0].default_addresses[0]
-  }
-
-  lifecycle {
-    precondition {
-      condition = (
-        !contains(local.vpn_reserved_remote_asns, var.additional_network.vpn_gateway.bgp_settings.asn) &&
-        alltrue([
-          for site in var.circuit_sites :
-          !contains(local.vpn_reserved_remote_asns, site.asn) &&
-          site.asn != var.additional_network.vpn_gateway.bgp_settings.asn
-        ])
-      )
-      error_message = "Only the on-premises and circuit gateways are LNG peers: their ASNs must be nonreserved and different. Regional ASN 65515 is required for Route Server and is not an LNG peer."
-    }
-  }
-}
-
-resource "azurerm_virtual_network_gateway_connection" "circuit_to_onprem" {
-  for_each = var.circuit_sites
-
-  name                               = "${azurerm_local_network_gateway.additional_network.name}-to-${each.value.gateway_name}"
-  location                           = each.value.location
-  resource_group_name                = azurerm_resource_group.network.name
-  type                               = "IPsec"
-  connection_protocol                = "IKEv2"
-  virtual_network_gateway_id         = azurerm_virtual_network_gateway.circuit[each.key].id
-  local_network_gateway_id           = azurerm_local_network_gateway.additional_network.id
-  bgp_enabled                        = true
-  use_policy_based_traffic_selectors = false
-  tags                               = var.tags
-}
-
-resource "azurerm_local_network_gateway" "circuit" {
-  for_each = local.circuit_public_ips
-
-  name                = "${each.value.name}-LNG"
-  location            = var.additional_network.location
-  resource_group_name = azurerm_resource_group.additional_network.name
-  gateway_address     = azurerm_public_ip.circuit[each.key].ip_address
-  address_space       = [var.circuit_sites[each.value.site_key].address_space]
-  tags                = var.tags
-
-  bgp_settings {
-    asn = azurerm_virtual_network_gateway.circuit[each.value.site_key].bgp_settings[0].asn
-    bgp_peering_address = one([
-      for address in azurerm_virtual_network_gateway.circuit[each.value.site_key].bgp_settings[0].peering_addresses :
-      address.default_addresses[0] if address.ip_configuration_name == each.value.ip_configuration_name
-    ])
-  }
-}
-
-resource "azurerm_virtual_network_gateway_connection" "onprem_to_circuit" {
-  for_each = local.circuit_public_ips
-
-  name                               = "${azurerm_virtual_network_gateway.additional_network.name}-to-${each.value.name}"
-  location                           = var.additional_network.location
-  resource_group_name                = azurerm_resource_group.additional_network.name
-  type                               = "IPsec"
-  connection_protocol                = "IKEv2"
-  virtual_network_gateway_id         = azurerm_virtual_network_gateway.additional_network.id
-  local_network_gateway_id           = azurerm_local_network_gateway.circuit[each.key].id
-  bgp_enabled                        = true
-  use_policy_based_traffic_selectors = false
-  shared_key                         = azurerm_virtual_network_gateway_connection.circuit_to_onprem[each.value.site_key].shared_key
-  tags                               = var.tags
 }
 
 resource "azurerm_virtual_network" "additional_hub" {
@@ -178,6 +101,7 @@ resource "azurerm_public_ip" "additional_firewall" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   tags                = var.tags
 }
 
@@ -300,7 +224,10 @@ resource "azurerm_subnet_route_table_association" "additional_gateway" {
   subnet_id      = azurerm_subnet.additional_gateway.id
   route_table_id = azurerm_route_table.additional_gateway[0].id
 
-  depends_on = [azurerm_firewall_policy_rule_collection_group.additional_network]
+  depends_on = [
+    azurerm_firewall_policy_rule_collection_group.additional_network,
+    azurerm_virtual_network_gateway.additional_network,
+  ]
 }
 
 resource "azurerm_subnet" "additional_bastion" {
@@ -321,12 +248,8 @@ resource "azurerm_public_ip" "additional_bastion" {
   allocation_method   = "Static"
   sku                 = "Standard"
   ip_version          = "IPv4"
+  ip_tags             = local.public_ip_tags
   tags                = var.tags
-
-  # Removing this deployed IP tag replaces both the public IP and Bastion.
-  ip_tags = {
-    FirstPartyUsage = "/Unprivileged"
-  }
 }
 
 resource "azurerm_bastion_host" "additional_network" {

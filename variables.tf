@@ -91,69 +91,6 @@ variable "regions" {
   }
 }
 
-variable "circuit_sites" {
-  description = "Two independent managed active-active VPN transit hubs, each connected to both workload regions. These are circuit surrogates, not NVAs."
-  type = map(object({
-    location              = string
-    hub_name              = string
-    address_space         = string
-    gateway_subnet_prefix = string
-    gateway_name          = string
-    gateway_sku           = string
-    public_ip_names       = tuple([string, string])
-    asn                   = number
-  }))
-
-  default = {
-    a = {
-      location              = "eastus2"
-      hub_name              = "Circuit-A-Transit-VNet"
-      address_space         = "10.38.0.0/22"
-      gateway_subnet_prefix = "10.38.0.128/27"
-      gateway_name          = "Circuit-A-VNG"
-      gateway_sku           = "VpnGw1AZ"
-      public_ip_names       = ["Circuit-A-VPN-PIP-001", "Circuit-A-VPN-PIP-002"]
-      asn                   = 65011
-    }
-    b = {
-      location              = "centralus"
-      hub_name              = "Circuit-B-Transit-VNet"
-      address_space         = "10.39.0.0/22"
-      gateway_subnet_prefix = "10.39.0.128/27"
-      gateway_name          = "Circuit-B-VNG"
-      gateway_sku           = "VpnGw1AZ"
-      public_ip_names       = ["Circuit-B-VPN-PIP-001", "Circuit-B-VPN-PIP-002"]
-      asn                   = 65012
-    }
-  }
-
-  validation {
-    condition = (
-      toset(keys(var.circuit_sites)) == toset(["a", "b"]) &&
-      length(toset([for site in var.circuit_sites : site.location])) == 2 &&
-      length(toset([for site in var.circuit_sites : site.asn])) == 2 &&
-      length(toset(flatten([for site in var.circuit_sites : site.public_ip_names]))) == 4
-    )
-    error_message = "Configure circuit sites a and b in different regions, with different ASNs and four distinct public IP names."
-  }
-
-  validation {
-    condition = try(alltrue([
-      for site in var.circuit_sites :
-      can(cidrnetmask(site.address_space)) &&
-      can(cidrnetmask(site.gateway_subnet_prefix)) &&
-      tonumber(split("/", site.gateway_subnet_prefix)[1]) <= 27 &&
-      tonumber(split("/", site.gateway_subnet_prefix)[1]) > tonumber(split("/", site.address_space)[1]) &&
-      cidrhost(site.address_space, 0) == split("/", site.address_space)[0] &&
-      cidrhost(site.gateway_subnet_prefix, 0) == split("/", site.gateway_subnet_prefix)[0] &&
-      cidrhost("${cidrhost(site.gateway_subnet_prefix, 0)}/${split("/", site.address_space)[1]}", 0) == cidrhost(site.address_space, 0) &&
-      contains(["VpnGw1AZ", "VpnGw2AZ", "VpnGw3AZ"], site.gateway_sku) &&
-      floor(site.asn) == site.asn && site.asn >= 64512 && site.asn <= 65534
-    ]), false)
-    error_message = "Circuit sites require canonical IPv4 ranges, a contained GatewaySubnet of /27 or larger, a Generation 1-compatible VpnGw1AZ/2AZ/3AZ SKU, and a private 16-bit ASN."
-  }
-}
-
 variable "route_server_sku" {
   description = "Azure Route Server SKU."
   type        = string
@@ -180,7 +117,7 @@ variable "bastion_sku" {
 }
 
 variable "additional_network" {
-  description = "Simulated on-premises hub and spokes with a BGP VPN gateway, its public IP, a local network gateway, optional Standard Firewall hybrid inspection, and optional Azure Bastion."
+  description = "Simulated on-premises hub and spokes with direct BGP VNet-to-VNet VPNs, optional Standard Firewall hybrid inspection, and optional Azure Bastion."
   type = object({
     resource_group_name   = string
     location              = string
@@ -201,9 +138,6 @@ variable "additional_network" {
         asn = number
       })
     })
-    local_network_gateway = object({
-      name = string
-    })
     firewall = optional(object({
       name           = string
       public_ip_name = string
@@ -215,6 +149,16 @@ variable "additional_network" {
       subnet_prefix  = string
     }))
   })
+
+  validation {
+    condition = (
+      floor(var.additional_network.vpn_gateway.bgp_settings.asn) == var.additional_network.vpn_gateway.bgp_settings.asn &&
+      var.additional_network.vpn_gateway.bgp_settings.asn >= 64512 &&
+      var.additional_network.vpn_gateway.bgp_settings.asn <= 65534 &&
+      !contains(local.vpn_reserved_remote_asns, var.additional_network.vpn_gateway.bgp_settings.asn)
+    )
+    error_message = "The on-premises gateway requires a nonreserved private 16-bit ASN different from regional ASN 65515."
+  }
 
   validation {
     condition = alltrue([
